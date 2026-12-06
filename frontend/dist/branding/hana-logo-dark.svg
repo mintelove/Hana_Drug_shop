@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 74" fill="none">
+  <g transform="translate(6,5)">
+    <path d="M14 38C10 24 16 12 29 9C31 20 26 32 14 38Z" fill="#C6FF00" />
+    <path d="M27 25C30 14 40 8 50 9C49 20 41 28 27 25Z" fill="#39FF88" opacity="0.92" />
+    <g transform="rotate(-32 32 34)">
+      <rect x="20" y="14" width="22" height="40" rx="11" fill="#FF3030" />
+      <path d="M20 25C20 18.9249 24.9249 14 31 14C37.0751 14 42 18.9249 42 25V34H20V25Z" fill="#FFF9F3" />
+    </g>
+    <circle cx="43" cy="27" r="12" fill="#168BFF" stroke="#FFF9F3" stroke-width="1.8" />
+    <path d="M41 20H45V25H50V29H45V34H41V29H36V25H41V20Z" fill="#FFF9F3" />
+  </g>
+  <text x="82" y="39" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="31" font-weight="900" font-style="italic" letter-spacing="3" fill="#FF8C24">HANA</text>
+  <text x="83" y="57" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="4.4" fill="#00D9FF">DRUG SHOP</text>
+</svg>

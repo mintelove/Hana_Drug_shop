@@ -1,0 +1,26 @@
+import mongoose from "mongoose";
+
+export const VALID_SELLING_PRICE_MODES = ["manual", "fixed"];
+
+const appSettingSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true, unique: true, default: "global" },
+    sellingPriceMode: {
+      type: String,
+      enum: VALID_SELLING_PRICE_MODES,
+      default: "manual"
+    },
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null
+    },
+    pharmacyCatalogSeeded: {
+      type: Boolean,
+      default: false
+    }
+  },
+  { timestamps: true }
+);
+
+export const AppSetting = mongoose.model("AppSetting", appSettingSchema);

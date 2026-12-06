@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="iconLeaf" x1="10" y1="8" x2="40" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C6FF00" />
+      <stop offset="100%" stop-color="#39FF88" />
+    </linearGradient>
+    <linearGradient id="iconCap" x1="20" y1="28" x2="44" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6A00" />
+      <stop offset="100%" stop-color="#C62828" />
+    </linearGradient>
+  </defs>
+  <path d="M14 38C10 24 16 12 29 9C31 20 26 32 14 38Z" fill="url(#iconLeaf)" />
+  <path d="M27 25C30 14 40 8 50 9C49 20 41 28 27 25Z" fill="url(#iconLeaf)" opacity="0.92" />
+  <g transform="rotate(-32 32 34)">
+    <rect x="20" y="14" width="22" height="40" rx="11" fill="url(#iconCap)" stroke="#00D9FF" stroke-opacity="0.6" stroke-width="1.2" />
+    <path d="M20 25C20 18.9249 24.9249 14 31 14C37.0751 14 42 18.9249 42 25V34H20V25Z" fill="#FFF9F3" />
+  </g>
+  <circle cx="43" cy="27" r="12" fill="#168BFF" stroke="#FFF9F3" stroke-width="1.8" />
+  <path d="M41 20H45V25H50V29H45V34H41V29H36V25H41V20Z" fill="#FFF9F3" />
+</svg>

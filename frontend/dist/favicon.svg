@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="favBg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111827" />
+      <stop offset="100%" stop-color="#071C35" />
+    </linearGradient>
+    <linearGradient id="favCap" x1="20" y1="28" x2="40" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF8C24" />
+      <stop offset="60%" stop-color="#FF3030" />
+      <stop offset="100%" stop-color="#C62828" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#favBg)" stroke="#00D9FF" stroke-width="1.5" />
+  <path d="M14 36C10 24 16 13 28 10C30 20 25 30 14 36Z" fill="#39FF88" />
+  <g transform="rotate(-32 30 33)">
+    <rect x="20" y="15" width="19" height="36" rx="9.5" fill="url(#favCap)" />
+    <path d="M20 24.5C20 19.2533 24.2533 15 29.5 15C34.7467 15 39 19.2533 39 24.5V33H20V24.5Z" fill="#FFF9F3" />
+  </g>
+  <circle cx="43" cy="27" r="11" fill="#168BFF" stroke="#FFF9F3" stroke-width="1.8" />
+  <path d="M41.2 21H44.8V25.2H49V28.8H44.8V33H41.2V28.8H37V25.2H41.2V21Z" fill="#FFF9F3" />
+</svg>
