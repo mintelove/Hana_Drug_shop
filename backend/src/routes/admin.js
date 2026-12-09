@@ -5,6 +5,9 @@ import { protect, authorize } from "../middleware/auth.js";
 import { handleValidation } from "../utils/validation.js";
 import { User } from "../models/User.js";
 import { ResetAudit } from "../models/ResetAudit.js";
+import { DeveloperAuditLog } from "../models/DeveloperAuditLog.js";
+import { ROLE_DEV_SUPER_ADMIN, isDeveloperSuperAdmin } from "../utils/roles.js";
+import { recordDeveloperAudit } from "../services/developerAuditService.js";
 
 const router = express.Router();
 
@@ -13,7 +16,7 @@ const router = express.Router();
    ------------------------------------------------------- */
 
 // Collections that must never be deleted under any circumstance
-const ALWAYS_PRESERVED_COLLECTIONS = ["users", "resetaudits", "appsettings"];
+const ALWAYS_PRESERVED_COLLECTIONS = ["users", "resetaudits", "appsettings", "developerauditlogs"];
 const ALWAYS_PRESERVED = new Set(ALWAYS_PRESERVED_COLLECTIONS);
 
 // Resettable collections in the database
@@ -316,6 +319,17 @@ router.post(
         );
 
         await session.commitTransaction();
+
+        if (isDeveloperSuperAdmin(admin.role)) {
+          await recordDeveloperAudit({
+            req,
+            user: admin,
+            action: "DEVELOPER_DB_RESET",
+            targetType: "Database",
+            details: `Executed database reset (retained: ${collectionsRetained.join(", ")}; deleted: ${collectionsDeleted.join(", ")}).`,
+            status: "success"
+          });
+        }
       } catch (txError) {
         await session.abortTransaction();
 
@@ -345,6 +359,65 @@ router.post(
         collectionsRetained,
         collectionsDeleted
       });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/* -------------------------------------------------------
+   Restricted Developer Super Admin Account & Security Audit
+   ------------------------------------------------------- */
+
+router.get(
+  "/developer-account",
+  protect,
+  authorize(ROLE_DEV_SUPER_ADMIN),
+  async (req, res, next) => {
+    try {
+      const devAccount = await User.findOne({ role: ROLE_DEV_SUPER_ADMIN })
+        .select("-password -tokenVersion")
+        .lean();
+      if (!devAccount) {
+        return res.status(404).json({ message: "Developer Super Admin account not found." });
+      }
+      return res.json({
+        account: {
+          id: devAccount._id,
+          name: devAccount.name,
+          username: devAccount.username || "mintex",
+          role: devAccount.role,
+          isActive: devAccount.isActive,
+          mustChangePassword: Boolean(devAccount.mustChangePassword),
+          isSystemAccount: Boolean(devAccount.isSystemAccount),
+          createdAt: devAccount.createdAt,
+          updatedAt: devAccount.updatedAt
+        },
+        privileges: [
+          "Full Admin Modules, Dashboard, POS & Financial Reports",
+          "Admin, Salesman & Purchaser Account Governance",
+          "Product Catalog, Categories, Inventory & Pricing Mode Control",
+          "System Configuration, Database Reset & Developer Security Audit"
+        ]
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+router.get(
+  "/developer-audit",
+  protect,
+  authorize(ROLE_DEV_SUPER_ADMIN),
+  async (req, res, next) => {
+    try {
+      const limit = Math.min(200, Math.max(10, Number(req.query.limit) || 100));
+      const [developerLogs, resetLogs] = await Promise.all([
+        DeveloperAuditLog.find({}).sort({ createdAt: -1 }).limit(limit).lean(),
+        ResetAudit.find({}).sort({ createdAt: -1 }).limit(25).lean()
+      ]);
+      return res.json({ developerLogs, resetLogs });
     } catch (error) {
       return next(error);
     }

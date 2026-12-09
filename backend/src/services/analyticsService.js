@@ -328,7 +328,7 @@ export const getDashboardTrendData = async (baseMatch = { status: { $in: ["activ
  */
 export const getSalesTracking = async ({ dateFilter = {}, userId = null, role = "salesman" }) => {
   const match = { ...dateFilter, status: { $in: ["active", "pending_return", "return_rejected"] } };
-  if (role !== "admin" && userId) {
+  if (role !== "admin" && role !== "developer_super_admin" && userId) {
     match.salesman_id = new mongoose.Types.ObjectId(userId);
   }
 
@@ -410,7 +410,7 @@ export const getTopSellingProducts = async ({ dateFilter = {}, limit = 10 }) => 
  */
 export const getSalesForExport = async ({ dateFilter = {}, userId = null, role = "salesman" }) => {
   const query = { ...dateFilter, status: { $in: ["active", "pending_return", "return_rejected"] } };
-  if (role !== "admin" && userId) {
+  if (role !== "admin" && role !== "developer_super_admin" && userId) {
     query.salesman_id = userId;
   }
 

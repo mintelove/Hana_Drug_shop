@@ -11,11 +11,12 @@ import { APP_CURRENCY, getRecordCurrency, toAppCurrency } from "../utils/currenc
 import { buildDateFilter, getDateLabel } from "../utils/dateFilterUtil.js";
 import { notifySaleCreated, notifyLowStock } from "../services/notificationService.js";
 import { getSellingPriceMode } from "../services/settingsService.js";
+import { isAdminOrDev } from "../utils/roles.js";
 
 const router = express.Router();
 
 const buildSalesListQuery = (req) => {
-  const roleQuery = req.user.role === "admin" ? {} : { salesman_id: req.user._id };
+  const roleQuery = isAdminOrDev(req.user.role) ? {} : { salesman_id: req.user._id };
   const dateFilter = buildDateFilter(req.query);
   let vatQuery = {};
   if (req.query.vatFilter === "with") {
@@ -287,7 +288,7 @@ function formatCurrencyManual(amount) {
 router.get("/export-csv", protect, async (req, res, next) => {
   try {
     const { from, to } = req.query;
-    const query = req.user.role === "admin" ? {} : { salesman_id: req.user._id };
+    const query = isAdminOrDev(req.user.role) ? {} : { salesman_id: req.user._id };
 
     if (from || to) {
       query.createdAt = {};
@@ -714,7 +715,7 @@ router.post("/:id/return", protect, authorize("admin", "purchaser"), async (req,
       return res.status(400).json({ success: false, message: "Transaction is already returned/reversed." });
     }
 
-    const isAdmin = req.user.role === "admin";
+    const isAdmin = isAdminOrDev(req.user.role);
     const isPurchaser = req.user.role === "purchaser";
     const isOwner = String(sale.salesman_id) === String(req.user._id);
 
@@ -769,7 +770,7 @@ router.put("/:id", protect, authorize("salesman", "admin"), async (req, res, nex
       return res.status(400).json({ success: false, message: "Cannot edit a returned/reversed transaction." });
     }
 
-    const isAdmin = req.user.role === "admin";
+    const isAdmin = isAdminOrDev(req.user.role);
     const isOwner = String(sale.salesman_id) === String(req.user._id);
 
     if (!isAdmin) {
@@ -1021,7 +1022,7 @@ router.get("/:id", protect, async (req, res, next) => {
       return res.status(400).json({ success: false, message: "Invalid transaction ID format." });
     }
 
-    const query = req.user.role === "admin"
+    const query = isAdminOrDev(req.user.role)
       ? { _id: req.params.id }
       : { _id: req.params.id, salesman_id: req.user._id };
 

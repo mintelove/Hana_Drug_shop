@@ -4,6 +4,7 @@ import { Sale } from "../models/Sale.js";
 import { ReturnRequest } from "../models/ReturnRequest.js";
 import { PriceChangeRequest } from "../models/PriceChangeRequest.js";
 import { protect, authorize } from "../middleware/auth.js";
+import { isAdminOrDev } from "../utils/roles.js";
 
 const router = express.Router();
 
@@ -11,7 +12,7 @@ const router = express.Router();
 function sanitizeTransactionPermissions(transaction, userRole) {
   if (!transaction || typeof transaction !== "object") return transaction;
   // Non-admins must never see purchased_price / cost information
-  if (userRole !== "admin") {
+  if (!isAdminOrDev(userRole)) {
     if ("purchased_price" in transaction) {
       delete transaction.purchased_price;
     }
@@ -22,7 +23,7 @@ function sanitizeTransactionPermissions(transaction, userRole) {
 // Get all notifications for the logged-in user (both salesman and admin)
 router.get("/", protect, authorize("salesman", "admin", "purchaser"), async (req, res, next) => {
   try {
-    const userFilter = req.user.role === "admin"
+    const userFilter = isAdminOrDev(req.user.role)
       ? {
           $or: [
             { user_id: req.user._id },
@@ -81,7 +82,7 @@ router.get("/:id", protect, authorize("salesman", "admin", "purchaser"), async (
     let notification = null;
 
     // 1. Try finding by Notification _id
-    const notifQuery = req.user.role === "admin"
+    const notifQuery = isAdminOrDev(req.user.role)
       ? { _id: paramId }
       : {
           _id: paramId,
@@ -105,7 +106,7 @@ router.get("/:id", protect, authorize("salesman", "admin", "purchaser"), async (
       notification = foundDoc.toObject();
 
       // Auto mark as read
-      if (!foundDoc.isRead && (req.user.role === "admin" || String(foundDoc.user_id?._id || foundDoc.user_id || foundDoc.salesman_id) === String(req.user._id))) {
+      if (!foundDoc.isRead && (isAdminOrDev(req.user.role) || String(foundDoc.user_id?._id || foundDoc.user_id || foundDoc.salesman_id) === String(req.user._id))) {
         foundDoc.isRead = true;
         await foundDoc.save().catch(() => {});
         notification.isRead = true;
@@ -114,7 +115,7 @@ router.get("/:id", protect, authorize("salesman", "admin", "purchaser"), async (
 
     // 2. If not found by notification _id, check if paramId is a linked transaction_id
     if (!notification) {
-      const byTransQuery = req.user.role === "admin"
+      const byTransQuery = isAdminOrDev(req.user.role)
         ? { transaction_id: paramId }
         : {
             transaction_id: paramId,
@@ -148,7 +149,7 @@ router.get("/:id", protect, authorize("salesman", "admin", "purchaser"), async (
 
       if (directSale) {
         // Authorization check: admin or creator salesman
-        const canView = req.user.role === "admin" ||
+        const canView = isAdminOrDev(req.user.role) ||
           String(directSale.salesman_id?._id || directSale.salesman_id) === String(req.user._id);
 
         if (canView) {
@@ -217,7 +218,7 @@ router.get("/:id", protect, authorize("salesman", "admin", "purchaser"), async (
 // Get unread count
 router.get("/unread-count", protect, authorize("salesman", "admin", "purchaser"), async (req, res, next) => {
   try {
-    const userFilter = req.user.role === "admin"
+    const userFilter = isAdminOrDev(req.user.role)
       ? {
           $or: [
             { user_id: req.user._id },
@@ -244,7 +245,7 @@ router.get("/unread-count", protect, authorize("salesman", "admin", "purchaser")
 // Mark a single notification as read
 router.patch("/:id/read", protect, authorize("salesman", "admin", "purchaser"), async (req, res, next) => {
   try {
-    const filter = req.user.role === "admin"
+    const filter = isAdminOrDev(req.user.role)
       ? { _id: req.params.id }
       : {
           _id: req.params.id,
@@ -273,7 +274,7 @@ router.patch("/:id/read", protect, authorize("salesman", "admin", "purchaser"), 
 // Mark all notifications as read for the logged-in user
 router.patch("/read-all", protect, authorize("salesman", "admin", "purchaser"), async (req, res, next) => {
   try {
-    const userFilter = req.user.role === "admin"
+    const userFilter = isAdminOrDev(req.user.role)
       ? {
           $or: [
             { user_id: req.user._id },

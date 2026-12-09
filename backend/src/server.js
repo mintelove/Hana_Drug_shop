@@ -38,6 +38,7 @@ import settingsRoutes from "./routes/settings.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { setSocketInstance } from "./utils/socket.js";
 import { seedAdmin } from "./seedAdmin.js";
+import { seedDeveloperSuperAdmin } from "./seedDeveloperSuperAdmin.js";
 import { seedPharmacyCatalog } from "./seedPharmacyCatalog.js";
 import { migrateLegacyCurrencyToEtb } from "./utils/currencyMigration.js";
 import { migrateInitialStock } from "./utils/migrateInitialStock.js";
@@ -92,6 +93,7 @@ connectDB()
   })
   .then(migrateInitialStock)
   .then(seedAdmin)
+  .then(seedDeveloperSuperAdmin)
   .then(() => seedPharmacyCatalog())
   .then(() => {
     server.listen(port, () => {

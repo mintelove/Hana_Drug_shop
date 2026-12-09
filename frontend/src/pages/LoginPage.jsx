@@ -108,9 +108,12 @@ export const LoginPage = () => {
 
   const fieldErrors = useMemo(() => {
     const nextErrors = {};
-    if (!email.trim()) {
+    const trimmedIdentifier = email.trim();
+    const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedIdentifier);
+    const isValidUsername = /^[A-Za-z0-9._-]{2,64}$/.test(trimmedIdentifier);
+    if (!trimmedIdentifier) {
       nextErrors.email = t("auth.emailRequired");
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    } else if (!isValidEmail && !isValidUsername) {
       nextErrors.email = t("auth.emailInvalid");
     }
     if (!password.trim()) {
@@ -219,7 +222,7 @@ export const LoginPage = () => {
                   <InputIcon path="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5Z" />
                   <input
                     id="login-email-input"
-                    type="email"
+                    type="text"
                     placeholder={isAm ? t("auth.emailOrUsername") : "Username or Email"}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}

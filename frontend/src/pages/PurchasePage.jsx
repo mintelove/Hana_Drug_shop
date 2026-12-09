@@ -13,6 +13,7 @@ import { StatCard } from "../components/StatCard";
 import { MobileExpandableFilters } from "../components/MobileExpandableFilters";
 import { DrillDownBanner } from "../components/DrillDownBanner";
 import { formatAppliedPeriodLabel } from "../utils/dashboardDrilldown";
+import { isAdminOrDev } from "../utils/roles";
 
 const parseProfitUrlFilters = (params) => {
   const periodParam = params.get("period") || "";
@@ -87,7 +88,7 @@ export const PurchasePage = () => {
   const { sellingPriceMode } = useSellingMode();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const isAdmin = user?.role === "admin";
+  const isAdmin = isAdminOrDev(user?.role);
 
   const isDashboardDrillDown = searchParams.get("from") === "dashboard";
   const drillDownKpi = isDashboardDrillDown ? searchParams.get("kpi") : "";

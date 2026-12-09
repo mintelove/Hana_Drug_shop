@@ -18,6 +18,7 @@ import { PosTransactionToast } from "../components/PosTransactionToast";
 import { MobileExpandableFilters } from "../components/MobileExpandableFilters";
 import { DrillDownBanner } from "../components/DrillDownBanner";
 import { formatAppliedPeriodLabel } from "../utils/dashboardDrilldown";
+import { isAdminOrDev } from "../utils/roles";
 
 const SearchIcon = () => (
   <svg className="sales-search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -861,7 +862,7 @@ export const SalesPage = () => {
             <div>
               <div className="pharmacy-page-header__eyebrow">HANA DRUG SHOP • PHARMACY POS</div>
               <h2 className="pharmacy-hero-header__title">
-                {user?.role === "admin" ? t("sales.allSalesTitle") : t("sales.mySalesTitle")}
+                {isAdminOrDev(user?.role) ? t("sales.allSalesTitle") : t("sales.mySalesTitle")}
               </h2>
               <p className="pharmacy-hero-header__welcome">
                 Operator: <strong>{user?.name || "Pharmacist"}</strong>

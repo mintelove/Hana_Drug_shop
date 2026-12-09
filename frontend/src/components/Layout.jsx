@@ -4,10 +4,19 @@ import { useAuth } from "../context/AuthContext";
 import { useI18n } from "../context/I18nContext";
 import { useTheme } from "../context/ThemeContext";
 import { ChangeCredentialsModal } from "./ChangeCredentialsModal";
+import { ForcePasswordChangeModal } from "./ForcePasswordChangeModal";
 import { useNotifications } from "../context/NotificationContext";
 import { InAppToasts, NotificationPanel } from "./NotificationUI";
 import { HanaLogo } from "./HanaLogo";
 import { LivingHeartbeat } from "./LivingHeartbeat";
+import { isAdminOrDev, isDeveloperSuperAdmin, ROLE_DEV_SUPER_ADMIN } from "../utils/roles";
+
+const ShieldIcon = () => (
+  <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+    <path d="M9 12l2 2 4-4" />
+  </svg>
+);
 
 // Clean professional SVGs for sidebar navigation
 const DashboardIcon = () => (
@@ -124,7 +133,8 @@ export const Layout = () => {
   const { theme, toggleTheme } = useTheme();
   const { unreadCount } = useNotifications();
   const location = useLocation();
-  const isAdmin = user?.role === "admin";
+  const isAdmin = isAdminOrDev(user?.role);
+  const isDeveloper = isDeveloperSuperAdmin(user?.role);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -176,6 +186,7 @@ export const Layout = () => {
   };
 
   const getRoleLabel = () => {
+    if (user?.role === ROLE_DEV_SUPER_ADMIN) return "Developer Super Admin";
     if (user?.role === "admin") return t("common.admin");
     if (user?.role === "purchaser") return t("common.purchaser");
     return t("common.salesman");
@@ -199,6 +210,9 @@ export const Layout = () => {
       : []),
     ...(isAdmin
       ? [{ path: "/settings", label: t("nav.settings"), icon: <SettingsIcon /> }]
+      : []),
+    ...(isDeveloper
+      ? [{ path: "/developer", label: "Developer Vault", icon: <ShieldIcon /> }]
       : []),
     { path: "/about", label: t("nav.about"), icon: <AboutIcon /> }
   ];
@@ -490,6 +504,9 @@ export const Layout = () => {
         isOpen={showCredModal}
         onClose={() => setShowCredModal(false)}
       />
+
+      {/* Enforced Initial Password Change Gate */}
+      <ForcePasswordChangeModal />
 
       {/* Real-time In-App Notifications */}
       <InAppToasts />

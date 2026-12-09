@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { User } from "../models/User.js";
+import { ROLE_ADMIN, ROLE_DEV_SUPER_ADMIN } from "../utils/roles.js";
 
 export const protect = async (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -30,7 +31,9 @@ export const protect = async (req, res, next) => {
 };
 
 export const authorize = (...roles) => (req, res, next) => {
-  if (!roles.includes(req.user.role)) {
+  const userRole = req.user?.role;
+  const isPrivilegedDeveloper = userRole === ROLE_DEV_SUPER_ADMIN && roles.includes(ROLE_ADMIN);
+  if (!roles.includes(userRole) && !isPrivilegedDeveloper) {
     return res.status(403).json({ message: "Forbidden. Access denied." });
   }
   return next();

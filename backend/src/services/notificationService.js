@@ -19,8 +19,8 @@ export async function notifySaleCreated(sale, salesmanUser) {
     const totalPrice = Number(sale.total_price || 0).toFixed(2);
     const quantity = sale.quantity || 0;
 
-    // Find all admin users
-    const admins = await User.find({ role: "admin", isActive: true }).select("_id").lean();
+    // Find all admin & developer super admin users
+    const admins = await User.find({ role: { $in: ["admin", "developer_super_admin"] }, isActive: true }).select("_id").lean();
 
     const notifications = [];
 
@@ -82,7 +82,7 @@ export async function notifyLowStock(product) {
     if (!product || product.quantity > 5) return;
 
     const isCritical = product.quantity <= 1;
-    const admins = await User.find({ role: "admin", isActive: true }).select("_id").lean();
+    const admins = await User.find({ role: { $in: ["admin", "developer_super_admin"] }, isActive: true }).select("_id").lean();
 
     const title = isCritical
       ? "🚨 Critical Stock Alert"
@@ -128,7 +128,7 @@ export async function notifyEditRequest(request, salesmanUser) {
     const requestType = request.type === "return" ? "Return" : "Price Change";
 
     const reviewers = await User.find({
-      role: { $in: ["admin", "purchaser"] },
+      role: { $in: ["admin", "developer_super_admin", "purchaser"] },
       isActive: true
     }).select("_id").lean();
 

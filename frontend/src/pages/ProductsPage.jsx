@@ -13,6 +13,7 @@ import { HanaLogo } from "../components/HanaLogo";
 import { GlassPanel } from "../components/GlassPanel";
 import { MobileExpandableFilters } from "../components/MobileExpandableFilters";
 import { DrillDownBanner } from "../components/DrillDownBanner";
+import { isAdminOrDev } from "../utils/roles";
 import {
   CATEGORY_COLOR_OPTIONS,
   CATEGORY_ICON_OPTIONS,
@@ -159,7 +160,7 @@ export const ProductsPage = () => {
   const [initialLoading, setInitialLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
-  const isAdmin = user?.role === "admin";
+  const isAdmin = isAdminOrDev(user?.role);
   const canManageProducts = isAdmin;
 
   // Sync incoming search query, stock/category drill-down filters, or notification state

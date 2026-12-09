@@ -29,6 +29,7 @@ import { HanaLogo } from "../components/HanaLogo";
 import { LivingHeartbeat } from "../components/LivingHeartbeat";
 import { GlassPanel } from "../components/GlassPanel";
 import { buildKpiDestination } from "../utils/dashboardDrilldown";
+import { isAdminOrDev } from "../utils/roles";
 
 // Icons for Dashboard Cards
 const RevenueIcon = () => (
@@ -204,9 +205,9 @@ export const DashboardPage = () => {
     return {};
   }, [dateMode, singleDate, rangeFrom, rangeTo]);
 
-  // Fetch Dashboard (Admin or Salesman)
+  // Fetch Dashboard (Admin / Developer Super Admin or Salesman)
   const fetchDashboard = useCallback(async () => {
-    const endpoint = user?.role === "admin" ? "/dashboard/admin" : "/dashboard/salesman";
+    const endpoint = isAdminOrDev(user?.role) ? "/dashboard/admin" : "/dashboard/salesman";
     if (!endpoint) return;
     try {
       setDashboardLoading(true);
@@ -506,10 +507,10 @@ export const DashboardPage = () => {
             <HanaLogo variant="icon" size="md" animated={true} />
             <div>
               <div className="pharmacy-page-header__eyebrow">
-                HANA DRUG SHOP • {user?.role === "admin" ? "ADMIN COMMAND CENTER" : "PHARMACY WORKSPACE"}
+                HANA DRUG SHOP • {isAdminOrDev(user?.role) ? "ADMIN COMMAND CENTER" : "PHARMACY WORKSPACE"}
               </div>
               <h2 className="pharmacy-hero-header__title">
-                {user?.role === "admin" ? t("dashboard.adminTitle") : t("dashboard.myTitle")} {t("nav.dashboard") || "Dashboard"}
+                {isAdminOrDev(user?.role) ? t("dashboard.adminTitle") : t("dashboard.myTitle")} {t("nav.dashboard") || "Dashboard"}
               </h2>
               <p className="pharmacy-hero-header__welcome">
                 Welcome back, <strong>{user?.name || "Team Member"}</strong>

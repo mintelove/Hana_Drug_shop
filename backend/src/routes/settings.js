@@ -5,6 +5,8 @@ import { handleValidation } from "../utils/validation.js";
 import { emitStockUpdate } from "../utils/socket.js";
 import { VALID_SELLING_PRICE_MODES } from "../models/AppSetting.js";
 import { getGlobalSettings, updateSellingPriceMode } from "../services/settingsService.js";
+import { isDeveloperSuperAdmin } from "../utils/roles.js";
+import { recordDeveloperAudit } from "../services/developerAuditService.js";
 
 const router = express.Router();
 
@@ -56,6 +58,16 @@ router.put(
         type: "selling-mode-updated",
         sellingPriceMode: updated.sellingPriceMode
       });
+
+      if (isDeveloperSuperAdmin(req.user.role)) {
+        await recordDeveloperAudit({
+          req,
+          action: "DEVELOPER_SETTINGS_UPDATED",
+          targetType: "AppSetting",
+          details: `Changed sellingPriceMode to '${updated.sellingPriceMode}'.`,
+          status: "success"
+        });
+      }
 
       return res.json({
         success: true,

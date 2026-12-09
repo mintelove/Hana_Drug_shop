@@ -10,6 +10,7 @@ import { SalesPage } from "./pages/SalesPage";
 import { PurchasePage } from "./pages/PurchasePage";
 import { UsersPage } from "./pages/UsersPage";
 import { AdminSettingsPage } from "./pages/AdminSettingsPage";
+import { DeveloperConsolePage } from "./pages/DeveloperConsolePage";
 import { AboutUs } from "./pages/AboutUs";
 import { NotificationDetailPage } from "./pages/NotificationDetailPage";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
@@ -61,6 +62,14 @@ function App() {
             element={
               <ProtectedRoute roles={["admin"]}>
                 <AdminSettingsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="developer"
+            element={
+              <ProtectedRoute roles={["developer_super_admin"]}>
+                <DeveloperConsolePage />
               </ProtectedRoute>
             }
           />

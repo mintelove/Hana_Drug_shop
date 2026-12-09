@@ -119,7 +119,7 @@ export function getNotificationDestination(notification, currentUserRole) {
     title.includes("account")
   ) {
     return {
-      path: currentUserRole === "admin" ? "/users" : "/"
+      path: currentUserRole === "admin" || currentUserRole === "developer_super_admin" ? "/users" : "/"
     };
   }
 

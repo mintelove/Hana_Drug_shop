@@ -117,7 +117,7 @@ router.post("/", protect, authorize("salesman", "admin"), async (req, res, next)
     // Price change logic:
     if (normType === "price_change") {
       const sellingPriceMode = await getSellingPriceMode();
-      if (req.user.role !== "admin" && sellingPriceMode === "fixed") {
+      if (req.user.role !== "admin" && req.user.role !== "developer_super_admin" && sellingPriceMode === "fixed") {
         return res.status(403).json({
           success: false,
           message: "Fixed selling price mode is active. Price change requests are disabled because selling prices are fixed by the Admin."

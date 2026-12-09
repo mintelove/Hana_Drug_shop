@@ -7,6 +7,7 @@ import { api } from "../api/client";
 import { useSocket } from "../hooks/useSocket";
 import { getNotificationDestination } from "../utils/notificationNavigation";
 import { HanaLogo } from "./HanaLogo";
+import { isAdminOrDev } from "../utils/roles";
 
 export const LanguageSwitcher = () => {
   const { language, switchLanguage, t } = useI18n();
@@ -18,7 +19,7 @@ export const LanguageSwitcher = () => {
   const [showDropdown, setShowDropdown] = useState(false);
   const [toasts, setToasts] = useState([]);
 
-  const isAdmin = user?.role === "admin";
+  const isAdmin = isAdminOrDev(user?.role);
   const isSalesman = user?.role === "salesman";
   const isPurchaser = user?.role === "purchaser";
   const showNotifications = isAdmin || isSalesman || isPurchaser;
