@@ -1,3 +1,6 @@
+import { isAdminOrDev } from "./roles.js";
+import { getSalesmanVisibilitySettings } from "../services/settingsService.js";
+
 /**
  * Date filter utilities for MongoDB query construction.
  * Provides consistent date parsing and filtering across all endpoints.
@@ -150,7 +153,7 @@ export const toDateRange = ({ singleDate, startDate, endDate }) => {
 /**
  * Get a human-readable label for the active date filter.
  */
-export const getDateLabel = (query) => {
+export const getDateLabel = (query, visibility = null) => {
   const { date, startDate, endDate, from, to } = query;
   if (date) return date;
   const effectiveStart = startDate || from;
@@ -158,5 +161,45 @@ export const getDateLabel = (query) => {
   if (effectiveStart && effectiveEnd) return `${effectiveStart} to ${effectiveEnd}`;
   if (effectiveStart) return `From ${effectiveStart}`;
   if (effectiveEnd) return `Until ${effectiveEnd}`;
+  if (visibility?.salesmanVisibilityDays) {
+    return `Last ${visibility.salesmanVisibilityDays} Days (${visibility.minAllowedDate} to ${visibility.maxAllowedDate})`;
+  }
   return "All Time";
+};
+
+/**
+ * Clamp any requested date filter strictly within the Salesman's rolling visibility window.
+ * Admin and Developer Super Admin requests bypass clamping and retain unrestricted access.
+ */
+export const resolveEffectiveDateFilter = async (query = {}, userRole = "salesman") => {
+  const requested = buildDateFilter(query);
+  const hasExplicitDateFilter = Object.keys(requested).length > 0;
+
+  if (isAdminOrDev(userRole)) {
+    return {
+      dateFilter: requested,
+      hasExplicitDateFilter,
+      visibility: null
+    };
+  }
+
+  const visibility = await getSalesmanVisibilitySettings();
+  if (!requested.createdAt) {
+    return {
+      dateFilter: { createdAt: { $gte: visibility.windowStart, $lte: visibility.windowEnd } },
+      hasExplicitDateFilter: false,
+      visibility
+    };
+  }
+
+  const reqGte = requested.createdAt.$gte;
+  const reqLte = requested.createdAt.$lte;
+  const effectiveGte = reqGte && reqGte > visibility.windowStart ? reqGte : visibility.windowStart;
+  const effectiveLte = reqLte && reqLte < visibility.windowEnd ? reqLte : visibility.windowEnd;
+
+  return {
+    dateFilter: { createdAt: { $gte: effectiveGte, $lte: effectiveLte } },
+    hasExplicitDateFilter: true,
+    visibility
+  };
 };

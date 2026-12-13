@@ -2011,8 +2011,9 @@ textarea:focus {
 
 @media (max-width: 900px) {
   .language-switcher {
-    top: 9px;
-    right: 14px;
+    top: max(8px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+    max-width: calc(100vw - 20px);
     height: 38px;
     padding: 0.15rem 0.25rem;
     gap: 0.35rem;
@@ -3225,13 +3226,14 @@ textarea:focus {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
+  overflow-y: auto;
+  padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
   animation: modal-fadeIn 0.2s ease;
 }
 
 .modal-card {
   width: 100%;
-  max-width: 500px;
+  max-width: min(500px, calc(100vw - 1.5rem));
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 20px;
@@ -3239,6 +3241,7 @@ textarea:focus {
   box-shadow: 0 25px 60px rgba(0, 0, 0, 0.25);
   animation: modal-slideUp 0.25s ease;
   max-height: 85vh;
+  max-height: min(90dvh, 88vh);
   overflow-y: auto;
   box-sizing: border-box;
 }
@@ -3537,11 +3540,13 @@ textarea:focus {
 
 .lp-screen {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: stretch;
   justify-content: center;
   position: relative;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   padding: 0;
   isolation: isolate;
   background: #071C35;
@@ -3609,6 +3614,7 @@ textarea:focus {
   width: min(100%, 1520px);
   margin: 0 auto;
   min-height: 100vh;
+  min-height: 100dvh;
   padding: 1.75rem 2.75rem 1.35rem;
   display: grid;
   grid-template-columns: 1.5fr 1fr;
@@ -4266,7 +4272,7 @@ textarea:focus {
   transition: color 1.1s ease;
 }
 
-/* Responsive – Tablet & Mobile Login */
+/* Responsive – Tablet, Landscape & Mobile Login */
 @media (max-width: 1120px) {
   .lp-split-shell {
     grid-template-columns: 1.15fr 1fr;
@@ -4287,38 +4293,16 @@ textarea:focus {
   }
 }
 
-@media (max-width: 900px) {
+/* Single-column Tablet & Mobile stacking: Login Form MUST appear first above the fold */
+@media (max-width: 960px) {
   .lp-split-shell {
     grid-template-columns: minmax(0, 1fr);
-    padding: 3.75rem 1.25rem 2rem;
-    gap: 1.5rem;
+    align-items: start;
+    align-content: start;
+    padding: max(3.35rem, calc(env(safe-area-inset-top) + 2.85rem)) 1.25rem max(1.75rem, env(safe-area-inset-bottom));
+    gap: 1.25rem;
   }
 
-  .lp-visual-pane {
-    min-height: auto;
-    padding-top: 0.25rem;
-    gap: 1.15rem;
-    min-width: 0;
-  }
-
-  .lp-feature-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 640px) {
-  .lp-screen {
-    min-height: 100dvh;
-    overflow-x: clip;
-  }
-
-  .lp-split-shell {
-    padding: 3.45rem 0.75rem 1.5rem;
-    gap: 1.15rem;
-    min-height: 100dvh;
-  }
-
-  /* Keep the Login form card immediately accessible on small screens */
   .lp-auth-pane {
     order: -1;
     width: 100%;
@@ -4326,15 +4310,105 @@ textarea:focus {
   }
 
   .lp-pod {
-    padding: 1.35rem 1.05rem 1.15rem;
+    max-width: 480px;
+    width: 100%;
+    min-width: 0;
+    margin: 0 auto;
+  }
+
+  .lp-visual-pane {
+    min-height: auto;
+    padding-top: 0.2rem;
+    gap: 1rem;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+
+  .lp-visual-hero-copy {
+    margin-top: 0;
+    max-width: 100%;
+  }
+
+  .lp-feature-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .lp-pod {
+    padding: 1.45rem 1.35rem 1.25rem;
+  }
+
+  .lp-visual-hana {
+    font-size: clamp(2.15rem, 6.2vw, 3rem);
+  }
+
+  .lp-thumb-item {
+    width: 72px;
+    height: 48px;
+  }
+}
+
+@media (max-width: 640px) {
+  .lp-screen {
+    min-height: 100dvh;
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+
+  .lp-split-shell {
+    padding: max(3.05rem, calc(env(safe-area-inset-top) + 2.65rem)) 0.72rem max(1.25rem, env(safe-area-inset-bottom));
+    gap: 0.9rem;
+    min-height: 100dvh;
+  }
+
+  .lp-pod {
+    padding: 1.05rem 0.95rem 0.9rem;
     border-radius: 20px;
     width: 100%;
     min-width: 0;
   }
 
+  .lp-form {
+    gap: 0.72rem;
+  }
+
+  .lp-logo-row {
+    padding-bottom: 0.08rem;
+  }
+
+  .lp-pod .hana-logo--size-lg .hana-logo__emblem {
+    width: 40px;
+    height: 40px;
+  }
+
+  .lp-pod .hana-logo--size-lg .hana-logo__title {
+    font-size: 1.42rem;
+  }
+
+  .lp-pod .hana-logo--size-lg .hana-logo__subtitle-pill {
+    font-size: 0.54rem;
+    padding: 0.1rem 0.52rem;
+    letter-spacing: 0.2em;
+  }
+
+  .lp-welcome-block {
+    gap: 0.12rem;
+  }
+
+  .lp-title {
+    font-size: 1.26rem;
+  }
+
+  .lp-subtitle {
+    font-size: 0.8rem;
+  }
+
   .lp-visual-pane {
-    gap: 0.9rem;
-    padding: 0.25rem 0;
+    gap: 0.68rem;
+    padding: 0.2rem 0.15rem 0.5rem;
+    align-items: center;
+    text-align: center;
   }
 
   .lp-visual-hero-copy {
@@ -4343,83 +4417,161 @@ textarea:focus {
   }
 
   .lp-visual-welcome {
-    font-size: 1.1rem;
+    font-size: 1rem;
   }
 
   .lp-visual-hana {
-    font-size: clamp(1.95rem, 10vw, 2.55rem);
+    font-size: clamp(1.85rem, 9.2vw, 2.35rem);
     letter-spacing: 0.03em;
   }
 
+  .lp-visual-sub-ecg {
+    justify-content: center;
+    margin: 0.35rem 0 0.65rem;
+  }
+
   .lp-visual-pill-frame {
-    font-size: 0.74rem;
-    letter-spacing: 0.2em;
-    padding: 0.22rem 0.8rem;
+    font-size: 0.72rem;
+    letter-spacing: 0.18em;
+    padding: 0.2rem 0.75rem;
   }
 
   .lp-visual-ecg-svg {
-    width: 82px;
-    height: 26px;
+    width: 78px;
+    height: 24px;
   }
 
   .lp-visual-tagline-main {
-    font-size: 1.02rem;
-    margin-bottom: 0.85rem;
+    font-size: 0.96rem;
+    margin-bottom: 0.7rem;
   }
 
   .lp-feature-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.5rem;
+    gap: 0.45rem;
+    width: 100%;
   }
 
+  .lp-feature-card {
+    padding: 0.54rem 0.4rem;
+    gap: 0.28rem;
+    border-radius: 12px;
+  }
+
+  .lp-feature-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .lp-dock,
   .lp-thumb-dock {
     width: 100%;
     max-width: 100%;
+    align-items: center;
+    margin-top: 0.2rem;
   }
 
+  /* Condense slideshow on narrow phones while keeping 5s background photo crossfade & nav dots */
   .lp-thumb-strip {
-    width: 100%;
-    max-width: 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-bottom: 0.25rem;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .lp-thumb-item {
-    width: 62px;
-    height: 44px;
-    flex-shrink: 0;
+    display: none;
   }
 
   .lp-input-wrap {
-    padding: 0.08rem 0.65rem;
+    padding: 0.06rem 0.65rem;
     gap: 0.45rem;
   }
 
   .lp-input-wrap input {
     min-width: 0;
     font-size: 16px;
-    padding: 0.68rem 0.08rem;
+    padding: 0.62rem 0.08rem;
+  }
+
+  .lp-submit {
+    padding: 0.8rem 1rem;
+    font-size: 0.94rem;
+    min-height: 46px;
+    margin-top: 0.05rem;
+  }
+
+  .lp-panel-footer {
+    padding-top: 0.15rem;
+  }
+
+  .lp-footer-ecg {
+    height: 24px;
+    max-width: 240px;
   }
 }
 
 @media (max-width: 380px) {
   .lp-split-shell {
-    padding: 3.35rem 0.55rem 1.25rem;
+    padding: max(2.95rem, calc(env(safe-area-inset-top) + 2.55rem)) 0.55rem max(1.15rem, env(safe-area-inset-bottom));
   }
 
   .lp-pod {
-    padding: 1.15rem 0.82rem 0.95rem;
+    padding: 0.92rem 0.82rem 0.82rem;
+  }
+
+  .lp-form {
+    gap: 0.65rem;
   }
 
   .lp-title {
-    font-size: 1.28rem;
+    font-size: 1.18rem;
   }
 
   .lp-submit {
-    padding: 0.82rem 0.95rem;
-    font-size: 0.9rem;
+    padding: 0.74rem 0.9rem;
+    font-size: 0.88rem;
+    min-height: 44px;
+  }
+}
+
+/* Mobile Landscape & Short-Height Viewports on Login */
+@media (max-height: 540px) {
+  .lp-split-shell {
+    padding: max(2.85rem, calc(env(safe-area-inset-top) + 2.45rem)) 1rem 1rem;
+    gap: 0.85rem;
+    align-items: start;
+    align-content: start;
+  }
+
+  .lp-pod {
+    padding: 0.88rem 1rem 0.8rem;
+  }
+
+  .lp-form {
+    gap: 0.58rem;
+  }
+
+  .lp-pod .hana-logo--size-lg .hana-logo__emblem {
+    width: 36px;
+    height: 36px;
+  }
+
+  .lp-pod .hana-logo--size-lg .hana-logo__title {
+    font-size: 1.32rem;
+  }
+
+  .lp-input-wrap input {
+    padding: 0.52rem 0.08rem;
+  }
+
+  .lp-submit {
+    min-height: 44px;
+    padding: 0.68rem 1rem;
+    font-size: 0.92rem;
+  }
+
+  .lp-thumb-strip {
+    display: none;
+  }
+}
+
+@media (max-height: 460px) {
+  .lp-panel-footer {
+    display: none;
   }
 }
 
@@ -9021,6 +9173,12 @@ textarea:focus {
 
   .selling-active-status {
     align-items: flex-start;
+  }
+
+  .selling-mode-pill {
+    white-space: normal;
+    line-height: 1.3;
+    max-width: 100%;
   }
 }
 

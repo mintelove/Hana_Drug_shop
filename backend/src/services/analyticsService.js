@@ -75,7 +75,13 @@ const getWeekOffset = (value) => {
  * @param {boolean} options.isAdmin - Whether the user is admin
  * @returns {Object} metrics
  */
-export const getDashboardMetrics = async ({ dateFilter = {}, userId = null, isAdmin = false }) => {
+export const getDashboardMetrics = async ({
+  dateFilter = {},
+  hasExplicitDateFilter = false,
+  visibilityWindow = null,
+  userId = null,
+  isAdmin = false
+}) => {
   const baseMatch = { status: { $in: ["active", "pending_return", "return_rejected"] } };
   if (userId) {
     baseMatch.salesman_id = new mongoose.Types.ObjectId(userId);
@@ -84,17 +90,22 @@ export const getDashboardMetrics = async ({ dateFilter = {}, userId = null, isAd
   const dailyStart = startOfToday();
   const weekStart = startOfWeek();
 
-  // If we have a specific dateFilter, we should technically prioritize it.
-  // However, usually "Daily" and "Weekly" in a dashboard context mean "Today" and "This Week".
-  // BUT the user requested "FULL synchronization" and "strictly show ZERO state" if a date with no records is selected.
-  // To satisfy "Dashboard fully updates based on selected date", we'll make daily/weekly relative to the filter if it exists.
-
   let dailyMatch, weeklyMatch, totalMatch;
 
-  if (Object.keys(dateFilter).length > 0) {
-    // If a filter is active, everything is relative to it
+  if (hasExplicitDateFilter && Object.keys(dateFilter).length > 0) {
     totalMatch = { ...baseMatch, ...dateFilter };
-    dailyMatch = totalMatch; // For a single date, daily is the same. For range, it's the whole range.
+    dailyMatch = totalMatch;
+    weeklyMatch = totalMatch;
+  } else if (visibilityWindow) {
+    const { windowStart, windowEnd } = visibilityWindow;
+    const clampedDailyStart = dailyStart > windowStart ? dailyStart : windowStart;
+    const clampedWeekStart = weekStart > windowStart ? weekStart : windowStart;
+    totalMatch = { ...baseMatch, createdAt: { $gte: windowStart, $lte: windowEnd } };
+    dailyMatch = { ...baseMatch, createdAt: { $gte: clampedDailyStart, $lte: windowEnd } };
+    weeklyMatch = { ...baseMatch, createdAt: { $gte: clampedWeekStart, $lte: windowEnd } };
+  } else if (Object.keys(dateFilter).length > 0) {
+    totalMatch = { ...baseMatch, ...dateFilter };
+    dailyMatch = totalMatch;
     weeklyMatch = totalMatch;
   } else {
     totalMatch = { ...baseMatch };
@@ -202,16 +213,21 @@ export const getDashboardMetrics = async ({ dateFilter = {}, userId = null, isAd
  * @param {number} weekOffset - how many weeks back
  * @returns {Object} chart data
  */
-export const getDashboardTrendData = async (baseMatch = { status: { $in: ["active", "pending_return", "return_rejected"] } }, weekOffset = 0, dateFilter = {}) => {
+export const getDashboardTrendData = async (
+  baseMatch = { status: { $in: ["active", "pending_return", "return_rejected"] } },
+  weekOffset = 0,
+  dateFilter = {},
+  hasExplicitDateFilter = false,
+  visibilityWindow = null
+) => {
   // Ensure status is filtered if not already present
   if (!baseMatch.status) baseMatch.status = { $in: ["active", "pending_return", "return_rejected"] };
   let selectedWeekStart, selectedWeekEnd;
 
-  // If a date filter is provided, try to extract a range from it for the charts
-  if (dateFilter.createdAt) {
+  // If an explicit date filter is provided, extract its range for the charts
+  if (hasExplicitDateFilter && dateFilter.createdAt) {
     const filter = dateFilter.createdAt;
     if (filter.$gte && filter.$lte) {
-      // Single date or specific range
       selectedWeekStart = new Date(filter.$gte);
       selectedWeekEnd = new Date(filter.$lte);
     } else if (filter.$gte) {
@@ -230,14 +246,29 @@ export const getDashboardTrendData = async (baseMatch = { status: { $in: ["activ
   }
 
   const weeklyRange = buildWeeklyRange(selectedWeekStart, 8);
-  const weeklyRangeStart = weeklyRange[0];
+  let weeklyRangeStart = weeklyRange[0];
+
+  let effectiveWeekStart = selectedWeekStart;
+  let effectiveWeekEnd = selectedWeekEnd;
+  if (visibilityWindow) {
+    if (visibilityWindow.windowStart > effectiveWeekStart) {
+      effectiveWeekStart = visibilityWindow.windowStart;
+    }
+    if (visibilityWindow.windowStart > weeklyRangeStart) {
+      weeklyRangeStart = visibilityWindow.windowStart;
+    }
+    const maxEndExclusive = new Date(visibilityWindow.windowEnd.getTime() + 1);
+    if (maxEndExclusive < effectiveWeekEnd) {
+      effectiveWeekEnd = maxEndExclusive;
+    }
+  }
 
   const [weekdayAgg, weeklyAgg] = await Promise.all([
     Sale.aggregate([
       {
         $match: {
           ...baseMatch,
-          createdAt: { $gte: selectedWeekStart, $lt: selectedWeekEnd }
+          createdAt: { $gte: effectiveWeekStart, $lt: effectiveWeekEnd }
         }
       },
       {
@@ -253,7 +284,7 @@ export const getDashboardTrendData = async (baseMatch = { status: { $in: ["activ
       {
         $match: {
           ...baseMatch,
-          createdAt: { $gte: weeklyRangeStart, $lt: selectedWeekEnd }
+          createdAt: { $gte: weeklyRangeStart, $lt: effectiveWeekEnd }
         }
       },
       {

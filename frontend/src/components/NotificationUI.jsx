@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { useNotifications } from "../context/NotificationContext";
 import { useAuth } from "../context/AuthContext";
+import { useSellingMode } from "../context/SellingModeContext";
 import { getNotificationDestination } from "../utils/notificationNavigation";
 
 const typeIcons = {
@@ -34,13 +35,14 @@ function timeAgo(dateStr) {
 export const InAppToasts = () => {
   const { toasts, removeToast } = useNotifications();
   const { user } = useAuth();
+  const { salesmanCanViewProfit } = useSellingMode();
   const navigate = useNavigate();
 
   if (toasts.length === 0) return null;
 
   const handleToastClick = (toast) => {
     removeToast(toast.id);
-    const destination = getNotificationDestination(toast, user?.role);
+    const destination = getNotificationDestination(toast, user?.role, { salesmanCanViewProfit });
     navigate(destination.path + (destination.search || ""), { state: destination.state });
   };
 
@@ -80,6 +82,7 @@ export const InAppToasts = () => {
 export const NotificationPanel = ({ isOpen, onClose }) => {
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
   const { user } = useAuth();
+  const { salesmanCanViewProfit } = useSellingMode();
   const navigate = useNavigate();
 
   if (!isOpen) return null;
@@ -89,7 +92,7 @@ export const NotificationPanel = ({ isOpen, onClose }) => {
       markAsRead(n._id);
     }
     onClose();
-    const destination = getNotificationDestination(n, user?.role);
+    const destination = getNotificationDestination(n, user?.role, { salesmanCanViewProfit });
     navigate(destination.path + (destination.search || ""), { state: destination.state });
   };
 

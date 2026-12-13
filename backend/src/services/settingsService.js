@@ -56,3 +56,85 @@ export async function updateSellingPriceMode(mode, userId) {
 
   return setting;
 }
+
+const pad2 = (n) => String(n).padStart(2, "0");
+export const formatServerLocalDate = (d) =>
+  `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+/**
+ * Compute rolling [windowStart .. windowEnd] bounds for a configured day count.
+ * 7 days means Today + previous 6 calendar days (7 calendar days total ending today).
+ */
+export function computeRollingDateWindow(days = 30) {
+  const safeDays = Math.min(3650, Math.max(1, Number.parseInt(days, 10) || 30));
+  const now = new Date();
+  const windowEnd = new Date(now);
+  windowEnd.setHours(23, 59, 59, 999);
+
+  const windowStart = new Date(now);
+  windowStart.setHours(0, 0, 0, 0);
+  windowStart.setDate(windowStart.getDate() - (safeDays - 1));
+
+  return {
+    days: safeDays,
+    windowStart,
+    windowEnd,
+    minAllowedDate: formatServerLocalDate(windowStart),
+    maxAllowedDate: formatServerLocalDate(windowEnd)
+  };
+}
+
+/**
+ * Retrieve persistent Salesman data visibility and Profit access settings with rolling bounds.
+ */
+export async function getSalesmanVisibilitySettings() {
+  const setting = await getGlobalSettings();
+  const salesmanCanViewProfit = Boolean(setting?.salesmanCanViewProfit);
+  const salesmanVisibilityDays = Math.min(3650, Math.max(1, Number(setting?.salesmanVisibilityDays) || 30));
+  const windowBounds = computeRollingDateWindow(salesmanVisibilityDays);
+
+  return {
+    salesmanCanViewProfit,
+    salesmanVisibilityDays: windowBounds.days,
+    minAllowedDate: windowBounds.minAllowedDate,
+    maxAllowedDate: windowBounds.maxAllowedDate,
+    windowStart: windowBounds.windowStart,
+    windowEnd: windowBounds.windowEnd,
+    updatedAt: setting?.updatedAt || null,
+    updatedBy: setting?.updatedBy || null
+  };
+}
+
+/**
+ * Persist Salesman Profit access toggle and historical day window (Admin / Developer Super Admin only).
+ */
+export async function updateSalesmanVisibilitySettings({ salesmanCanViewProfit, salesmanVisibilityDays }, userId) {
+  const parsedDays = Number.parseInt(salesmanVisibilityDays, 10);
+  if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 3650) {
+    throw new Error("salesmanVisibilityDays must be a whole number between 1 and 3650.");
+  }
+
+  const setting = await AppSetting.findOneAndUpdate(
+    { key: GLOBAL_KEY },
+    {
+      $set: {
+        salesmanCanViewProfit: Boolean(salesmanCanViewProfit),
+        salesmanVisibilityDays: parsedDays,
+        updatedBy: userId || null
+      }
+    },
+    { new: true, upsert: true, setDefaultsOnInsert: true }
+  ).populate("updatedBy", "name email role");
+
+  const windowBounds = computeRollingDateWindow(parsedDays);
+  return {
+    salesmanCanViewProfit: Boolean(setting.salesmanCanViewProfit),
+    salesmanVisibilityDays: windowBounds.days,
+    minAllowedDate: windowBounds.minAllowedDate,
+    maxAllowedDate: windowBounds.maxAllowedDate,
+    windowStart: windowBounds.windowStart,
+    windowEnd: windowBounds.windowEnd,
+    updatedAt: setting.updatedAt,
+    updatedBy: setting.updatedBy
+  };
+}

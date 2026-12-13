@@ -2,7 +2,7 @@
  * Analytics controller — top-selling products endpoint.
  */
 import { getTopSellingProducts } from "../services/analyticsService.js";
-import { buildDateFilter, validateDateParams } from "../utils/dateFilterUtil.js";
+import { validateDateParams, resolveEffectiveDateFilter } from "../utils/dateFilterUtil.js";
 
 /**
  * GET /api/analytics/top-products
@@ -19,7 +19,7 @@ export const getTopProducts = async (req, res, next) => {
       });
     }
 
-    const dateFilter = buildDateFilter(req.query);
+    const { dateFilter } = await resolveEffectiveDateFilter(req.query, req.user.role);
     const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 50);
 
     const topProducts = await getTopSellingProducts({ dateFilter, limit });

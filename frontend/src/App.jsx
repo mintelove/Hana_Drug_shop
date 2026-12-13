@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
+import { useSellingMode } from "./context/SellingModeContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { Layout } from "./components/Layout";
 import { LoginPage } from "./pages/LoginPage";
@@ -18,6 +19,7 @@ import { Preloader } from "./components/Preloader";
 
 function App() {
   const { user } = useAuth();
+  const { salesmanCanViewProfit } = useSellingMode();
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -48,7 +50,14 @@ function App() {
           <Route index element={user?.role === "purchaser" ? <Navigate to="/products" replace /> : <DashboardPage />} />
           <Route path="products" element={<ProductsPage />} />
           <Route path="sales" element={user?.role === "purchaser" ? <Navigate to="/products" replace /> : <SalesPage />} />
-          <Route path="purchases" element={<PurchasePage />} />
+          <Route
+            path="purchases"
+            element={
+              <ProtectedRoute roles={salesmanCanViewProfit ? ["admin", "salesman"] : ["admin"]}>
+                <PurchasePage />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="users"
             element={

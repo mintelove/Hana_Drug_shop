@@ -6,6 +6,7 @@ import { protect, authorize } from "../middleware/auth.js";
 import { handleValidation } from "../utils/validation.js";
 import { emitStockUpdate } from "../utils/socket.js";
 import { APP_CURRENCY, getRecordCurrency, toAppCurrency } from "../utils/currency.js";
+import { isAdminOrDev } from "../utils/roles.js";
 
 const router = express.Router();
 
@@ -26,14 +27,19 @@ router.get("/", protect, async (req, res, next) => {
       query.category = category;
     }
 
+    const includePurchaseCost = isAdminOrDev(req.user.role) || req.user.role === "purchaser";
     const products = await Product.find(query).sort({ createdAt: -1 });
     const normalizedProducts = products.map((product) => {
       const sourceCurrency = getRecordCurrency(product.currency);
-      if (sourceCurrency === APP_CURRENCY) return product;
-      const data = product.toObject();
-      data.purchasedPrice = toAppCurrency(data.purchasedPrice || 0, sourceCurrency);
-      data.minSellingPrice = toAppCurrency(data.minSellingPrice || 0, sourceCurrency);
-      data.currency = APP_CURRENCY;
+      const data = product.toObject ? product.toObject() : { ...product };
+      if (sourceCurrency !== APP_CURRENCY) {
+        data.purchasedPrice = toAppCurrency(data.purchasedPrice || 0, sourceCurrency);
+        data.minSellingPrice = toAppCurrency(data.minSellingPrice || 0, sourceCurrency);
+        data.currency = APP_CURRENCY;
+      }
+      if (!includePurchaseCost) {
+        delete data.purchasedPrice;
+      }
       return data;
     });
     return res.json(normalizedProducts);

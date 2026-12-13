@@ -53,16 +53,74 @@ const StepIndicator = ({ current, t }) => {
 export const AdminSettingsPage = () => {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { sellingPriceMode, modeLoading, modeUpdatedAt, saveSellingPriceMode } = useSellingMode();
+  const {
+    sellingPriceMode,
+    modeLoading,
+    modeUpdatedAt,
+    saveSellingPriceMode,
+    salesmanCanViewProfit,
+    salesmanVisibilityDays,
+    visibilityUpdatedAt,
+    saveSalesmanVisibility
+  } = useSellingMode();
 
   // Selling price mode configuration state
   const [selectedMode, setSelectedMode] = useState(sellingPriceMode);
   const [savingMode, setSavingMode] = useState(false);
   const [modeFeedback, setModeFeedback] = useState(null); // { type: 'success'|'error', text }
 
+  const PRESET_VISIBILITY_DAYS = [7, 15, 30, 60, 90];
+  const [profitAccessEnabled, setProfitAccessEnabled] = useState(salesmanCanViewProfit);
+  const [periodChoice, setPeriodChoice] = useState(() =>
+    PRESET_VISIBILITY_DAYS.includes(salesmanVisibilityDays) ? String(salesmanVisibilityDays) : "custom"
+  );
+  const [customDaysInput, setCustomDaysInput] = useState(String(salesmanVisibilityDays || 30));
+  const [savingVisibility, setSavingVisibility] = useState(false);
+  const [visibilityFeedback, setVisibilityFeedback] = useState(null);
+
   useEffect(() => {
     setSelectedMode(sellingPriceMode);
   }, [sellingPriceMode]);
+
+  useEffect(() => {
+    setProfitAccessEnabled(Boolean(salesmanCanViewProfit));
+    setPeriodChoice(
+      PRESET_VISIBILITY_DAYS.includes(salesmanVisibilityDays) ? String(salesmanVisibilityDays) : "custom"
+    );
+    setCustomDaysInput(String(salesmanVisibilityDays || 30));
+  }, [salesmanCanViewProfit, salesmanVisibilityDays]);
+
+  const handleSaveVisibility = async () => {
+    const resolvedDays = periodChoice === "custom" ? Number.parseInt(customDaysInput, 10) : Number.parseInt(periodChoice, 10);
+    if (!Number.isInteger(resolvedDays) || resolvedDays < 1 || resolvedDays > 3650) {
+      setVisibilityFeedback({
+        type: "error",
+        text: "Enter a valid number of days between 1 and 3650."
+      });
+      return;
+    }
+    setSavingVisibility(true);
+    setVisibilityFeedback(null);
+    try {
+      const res = await saveSalesmanVisibility({
+        salesmanCanViewProfit: profitAccessEnabled,
+        salesmanVisibilityDays: resolvedDays
+      });
+      setVisibilityFeedback({
+        type: "success",
+        text:
+          res?.message ||
+          `Saved: Profit access ${profitAccessEnabled ? "enabled" : "disabled"} • Showing last ${resolvedDays} day(s) for salesmen.`
+      });
+    } catch (err) {
+      setVisibilityFeedback({
+        type: "error",
+        text: err.response?.data?.message || "Failed to save salesman data visibility settings."
+      });
+    } finally {
+      setSavingVisibility(false);
+    }
+  };
 
   const handleSaveMode = async () => {
     setSavingMode(true);
@@ -646,6 +704,175 @@ export const AdminSettingsPage = () => {
               role="status"
             >
               {modeFeedback.text}
+            </div>
+          )}
+        </div>
+      </GlassPanel>
+
+      {/* =========================================================
+          SALESMAN DATA ACCESS & VISIBILITY (Admin Only)
+          ========================================================= */}
+      <GlassPanel tier="moderate" className="selling-config-section" id="salesman-visibility-section">
+        <div className="selling-config-header">
+          <div>
+            <div className="pharmacy-page-header__eyebrow" style={{ marginBottom: "0.25rem" }}>
+              SALESMAN DATA GOVERNANCE
+            </div>
+            <h3 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 800 }}>
+              Salesman Data Access &amp; Visibility
+            </h3>
+            <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.86rem" }}>
+              Control whether salesmen can view Profit records and how many rolling days of historical data they can access.
+            </p>
+          </div>
+
+          <div className="selling-active-status">
+            <span className="selling-active-status__label">Active Salesman Policy</span>
+            <span className={`selling-mode-pill selling-mode-pill--${salesmanCanViewProfit ? "fixed" : "manual"}`}>
+              <span className="selling-mode-pill__dot" />
+              {salesmanCanViewProfit ? "Profit Enabled" : "Profit Disabled"} • Last {salesmanVisibilityDays} Days
+            </span>
+            {visibilityUpdatedAt && (
+              <span className="muted" style={{ fontSize: "0.72rem" }}>
+                Updated {new Date(visibilityUpdatedAt).toLocaleString()}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="stack" style={{ gap: "1rem", marginTop: "0.9rem" }}>
+          <div>
+            <div style={{ fontSize: "0.86rem", fontWeight: 700, marginBottom: "0.5rem" }}>
+              Allow Salesmen to View Profit
+            </div>
+            <div className="selling-mode-cards-grid" role="radiogroup" aria-label="Allow Salesmen to View Profit">
+              <label
+                className={`selling-option-card ${profitAccessEnabled ? "is-selected is-fixed" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="salesmanCanViewProfit"
+                  value="enabled"
+                  checked={profitAccessEnabled === true}
+                  onChange={() => {
+                    setProfitAccessEnabled(true);
+                    setVisibilityFeedback(null);
+                  }}
+                />
+                <div className="selling-option-card__top">
+                  <div className="selling-option-card__badge selling-option-card__badge--orange">ENABLED</div>
+                  {salesmanCanViewProfit && (
+                    <span className="selling-option-active-tag selling-option-active-tag--green">Active</span>
+                  )}
+                </div>
+                <h4 className="selling-option-card__title">Enabled</h4>
+                <p className="selling-option-card__desc">
+                  Salesmen can access the Profit page and Profit metrics, strictly limited to the configured rolling day period.
+                </p>
+              </label>
+
+              <label
+                className={`selling-option-card ${!profitAccessEnabled ? "is-selected is-manual" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="salesmanCanViewProfit"
+                  value="disabled"
+                  checked={profitAccessEnabled === false}
+                  onChange={() => {
+                    setProfitAccessEnabled(false);
+                    setVisibilityFeedback(null);
+                  }}
+                />
+                <div className="selling-option-card__top">
+                  <div className="selling-option-card__badge selling-option-card__badge--blue">DISABLED</div>
+                  {!salesmanCanViewProfit && (
+                    <span className="selling-option-active-tag">Active</span>
+                  )}
+                </div>
+                <h4 className="selling-option-card__title">Disabled</h4>
+                <p className="selling-option-card__desc">
+                  Profit page, Profit KPI cards, Profit charts, and Profit APIs are hidden and blocked (403) for all salesmen.
+                </p>
+              </label>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))",
+              gap: "0.85rem",
+              alignItems: "end"
+            }}
+          >
+            <div className="stack" style={{ gap: "0.35rem" }}>
+              <label htmlFor="salesman-visibility-period" style={{ fontSize: "0.86rem", fontWeight: 700 }}>
+                Salesman Historical Data Visibility
+              </label>
+              <select
+                id="salesman-visibility-period"
+                value={periodChoice}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPeriodChoice(val);
+                  if (val !== "custom") {
+                    setCustomDaysInput(val);
+                  }
+                  setVisibilityFeedback(null);
+                }}
+                style={{ minHeight: "44px", padding: "0.55rem 0.75rem", borderRadius: "10px" }}
+              >
+                <option value="7">Last 7 Days</option>
+                <option value="15">Last 15 Days</option>
+                <option value="30">Last 30 Days (1 Month)</option>
+                <option value="60">Last 60 Days</option>
+                <option value="90">Last 90 Days</option>
+                <option value="custom">Custom Days</option>
+              </select>
+            </div>
+
+            {periodChoice === "custom" && (
+              <div className="stack" style={{ gap: "0.35rem" }}>
+                <label htmlFor="salesman-custom-days" style={{ fontSize: "0.86rem", fontWeight: 700 }}>
+                  Custom Number of Days (1–3650)
+                </label>
+                <input
+                  id="salesman-custom-days"
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={customDaysInput}
+                  onChange={(e) => {
+                    setCustomDaysInput(e.target.value);
+                    setVisibilityFeedback(null);
+                  }}
+                  placeholder="Enter days e.g. 45"
+                  style={{ minHeight: "44px", padding: "0.55rem 0.75rem", borderRadius: "10px" }}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="selling-config-actions" style={{ marginTop: "1rem" }}>
+          <button
+            type="button"
+            id="save-salesman-visibility-btn"
+            className="btn pos-checkout-btn"
+            disabled={savingVisibility}
+            onClick={handleSaveVisibility}
+          >
+            {savingVisibility ? "Saving Settings..." : "Save Visibility Settings"}
+          </button>
+
+          {visibilityFeedback && (
+            <div
+              className={`fpm-feedback ${visibilityFeedback.type === "error" ? "fpm-feedback--error" : "fpm-feedback--success"}`}
+              style={{ margin: 0, flex: 1 }}
+              role="status"
+            >
+              {visibilityFeedback.text}
             </div>
           )}
         </div>

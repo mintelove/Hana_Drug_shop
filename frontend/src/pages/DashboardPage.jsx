@@ -30,6 +30,7 @@ import { LivingHeartbeat } from "../components/LivingHeartbeat";
 import { GlassPanel } from "../components/GlassPanel";
 import { buildKpiDestination } from "../utils/dashboardDrilldown";
 import { isAdminOrDev } from "../utils/roles";
+import { useSellingMode } from "../context/SellingModeContext";
 
 // Icons for Dashboard Cards
 const RevenueIcon = () => (
@@ -156,6 +157,15 @@ export const DashboardPage = () => {
   const { user } = useAuth();
   const { t } = useI18n();
   const navigate = useNavigate();
+  const isAdmin = isAdminOrDev(user?.role);
+  const isSalesman = user?.role === "salesman";
+  const {
+    salesmanCanViewProfit,
+    salesmanVisibilityDays,
+    minAllowedDate,
+    maxAllowedDate
+  } = useSellingMode();
+  const canViewProfit = isAdmin || (isSalesman && salesmanCanViewProfit);
 
   // Core Data States
   const [data, setData] = useState(null);
@@ -222,8 +232,9 @@ export const DashboardPage = () => {
     }
   }, [t, user?.role, weekOffset, getDateParams]);
 
-  // Fetch Profit Data from /sales/purchases
+  // Fetch Profit Data from /sales/purchases (Admin, Developer Super Admin, or Salesman when enabled)
   const fetchProfit = useCallback(async () => {
+    if (!canViewProfit) return;
     try {
       setProfitLoading(true);
       const dateParams = getDateParams();
@@ -240,7 +251,7 @@ export const DashboardPage = () => {
     } finally {
       setProfitLoading(false);
     }
-  }, [getDateParams]);
+  }, [getDateParams, canViewProfit]);
 
   // Fetch Sales Tracking & breakdown
   const fetchSalesTracking = useCallback(async () => {
@@ -395,10 +406,22 @@ export const DashboardPage = () => {
 
   // Filter actions
   const onApplyFilter = async () => {
+    const minBound = data?.salesmanVisibility?.minAllowedDate || minAllowedDate;
+    const maxBound = data?.salesmanVisibility?.maxAllowedDate || maxAllowedDate;
+
     if (dateMode === "single" && singleDate) {
+      if (isSalesman && minBound && singleDate < minBound) {
+        setSingleDate(minBound);
+      } else if (isSalesman && maxBound && singleDate > maxBound) {
+        setSingleDate(maxBound);
+      }
       setActiveFilter("single");
     } else if (dateMode === "range" && (rangeFrom || rangeTo)) {
-      if (rangeFrom && rangeTo && rangeTo < rangeFrom) {
+      const clampedFrom = isSalesman && rangeFrom && minBound && rangeFrom < minBound ? minBound : rangeFrom;
+      const clampedTo = isSalesman && rangeTo && maxBound && rangeTo > maxBound ? maxBound : rangeTo;
+      if (clampedFrom !== rangeFrom) setRangeFrom(clampedFrom);
+      if (clampedTo !== rangeTo) setRangeTo(clampedTo);
+      if (clampedFrom && clampedTo && clampedTo < clampedFrom) {
         setTrackingError(t("dashboard.invalidRange"));
         return;
       }
@@ -529,13 +552,24 @@ export const DashboardPage = () => {
           </div>
 
           <div className="pharmacy-hero-header__meta">
+            {isSalesman && (
+              <span
+                className="pharmacy-hero-header__status"
+                data-testid="salesman-visibility-badge"
+                style={{ marginRight: "0.4rem" }}
+              >
+                Showing the last {data?.salesmanVisibility?.salesmanVisibilityDays || salesmanVisibilityDays} days
+              </span>
+            )}
             <span className="pharmacy-hero-header__status">
               <span className="pos-live-dot" />
               {activeFilter === "single"
                 ? t("dashboard.singleDateMode")
                 : activeFilter === "range"
                   ? t("dashboard.rangeMode")
-                  : t("dashboard.allTimeMode")}
+                  : isSalesman
+                    ? `Last ${data?.salesmanVisibility?.salesmanVisibilityDays || salesmanVisibilityDays} Days`
+                    : t("dashboard.allTimeMode")}
             </span>
           </div>
         </div>
@@ -562,17 +596,38 @@ export const DashboardPage = () => {
             {dateMode === "single" ? (
               <label className="csv-export-group" style={{ margin: 0 }}>
                 <span className="muted" style={{ fontSize: "0.78rem" }}>{t("dashboard.singleDate")}</span>
-                <input type="date" value={singleDate} onChange={(e) => setSingleDate(e.target.value)} style={{ padding: "0.45rem 0.65rem" }} />
+                <input
+                  type="date"
+                  value={singleDate}
+                  min={isSalesman ? (data?.salesmanVisibility?.minAllowedDate || minAllowedDate) : undefined}
+                  max={isSalesman ? (data?.salesmanVisibility?.maxAllowedDate || maxAllowedDate) : undefined}
+                  onChange={(e) => setSingleDate(e.target.value)}
+                  style={{ padding: "0.45rem 0.65rem" }}
+                />
               </label>
             ) : (
               <>
                 <label className="csv-export-group" style={{ margin: 0 }}>
                   <span className="muted" style={{ fontSize: "0.78rem" }}>{t("dashboard.fromDate")}</span>
-                  <input type="date" value={rangeFrom} onChange={(e) => setRangeFrom(e.target.value)} style={{ padding: "0.45rem 0.65rem" }} />
+                  <input
+                    type="date"
+                    value={rangeFrom}
+                    min={isSalesman ? (data?.salesmanVisibility?.minAllowedDate || minAllowedDate) : undefined}
+                    max={isSalesman ? (data?.salesmanVisibility?.maxAllowedDate || maxAllowedDate) : undefined}
+                    onChange={(e) => setRangeFrom(e.target.value)}
+                    style={{ padding: "0.45rem 0.65rem" }}
+                  />
                 </label>
                 <label className="csv-export-group" style={{ margin: 0 }}>
                   <span className="muted" style={{ fontSize: "0.78rem" }}>{t("dashboard.toDate")}</span>
-                  <input type="date" value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} style={{ padding: "0.45rem 0.65rem" }} />
+                  <input
+                    type="date"
+                    value={rangeTo}
+                    min={isSalesman ? (data?.salesmanVisibility?.minAllowedDate || minAllowedDate) : undefined}
+                    max={isSalesman ? (data?.salesmanVisibility?.maxAllowedDate || maxAllowedDate) : undefined}
+                    onChange={(e) => setRangeTo(e.target.value)}
+                    style={{ padding: "0.45rem 0.65rem" }}
+                  />
                 </label>
               </>
             )}
@@ -662,6 +717,8 @@ export const DashboardPage = () => {
                         <input
                           type="date"
                           value={singleDate}
+                          min={isSalesman ? (data?.salesmanVisibility?.minAllowedDate || minAllowedDate) : undefined}
+                          max={isSalesman ? (data?.salesmanVisibility?.maxAllowedDate || maxAllowedDate) : undefined}
                           onChange={(e) => setSingleDate(e.target.value)}
                           tabIndex={mobileFiltersOpen ? 0 : -1}
                         />
@@ -673,6 +730,8 @@ export const DashboardPage = () => {
                           <input
                             type="date"
                             value={rangeFrom}
+                            min={isSalesman ? (data?.salesmanVisibility?.minAllowedDate || minAllowedDate) : undefined}
+                            max={isSalesman ? (data?.salesmanVisibility?.maxAllowedDate || maxAllowedDate) : undefined}
                             onChange={(e) => setRangeFrom(e.target.value)}
                             tabIndex={mobileFiltersOpen ? 0 : -1}
                           />
@@ -682,6 +741,8 @@ export const DashboardPage = () => {
                           <input
                             type="date"
                             value={rangeTo}
+                            min={isSalesman ? (data?.salesmanVisibility?.minAllowedDate || minAllowedDate) : undefined}
+                            max={isSalesman ? (data?.salesmanVisibility?.maxAllowedDate || maxAllowedDate) : undefined}
                             onChange={(e) => setRangeTo(e.target.value)}
                             tabIndex={mobileFiltersOpen ? 0 : -1}
                           />
@@ -813,47 +874,81 @@ export const DashboardPage = () => {
           icon={<RevenueIcon />}
           color="blue"
           actionLabel="All Sales →"
-          onClick={() => navigate(buildKpiDestination({ kpi: "total_sales", activeFilter, singleDate, rangeFrom, rangeTo }))}
+          onClick={() =>
+            navigate(
+              buildKpiDestination(
+                isSalesman && activeFilter === "none"
+                  ? {
+                      kpi: "total_sales",
+                      activeFilter: "range",
+                      rangeFrom: data?.salesmanVisibility?.minAllowedDate || minAllowedDate,
+                      rangeTo: data?.salesmanVisibility?.maxAllowedDate || maxAllowedDate
+                    }
+                  : { kpi: "total_sales", activeFilter, singleDate, rangeFrom, rangeTo }
+              )
+            )
+          }
         />
 
-        {/* 4. Today's Profit — Premium KPI Glass Card (Neon Green) */}
-        <StatCard
-          variant="kpi"
-          title={t("dashboard.todayProfit") || "Today's Profit"}
-          value={formatCurrency(todayProfit)}
-          subtitle="Generated today"
-          trend={todayMarginPct !== null ? { label: `${todayMarginPct}% margin`, direction: todayProfit >= 0 ? "up" : "down" } : null}
-          icon={<TodayProfitIcon />}
-          color="mint"
-          actionLabel="Daily Profit →"
-          onClick={() => navigate(buildKpiDestination({ kpi: "daily_profit", activeFilter, singleDate, rangeFrom, rangeTo }))}
-        />
+        {canViewProfit && (
+          <>
+            {/* 4. Today's Profit — Premium KPI Glass Card (Neon Green) */}
+            <StatCard
+              variant="kpi"
+              title={t("dashboard.todayProfit") || "Today's Profit"}
+              value={formatCurrency(todayProfit)}
+              subtitle="Generated today"
+              trend={todayMarginPct !== null ? { label: `${todayMarginPct}% margin`, direction: todayProfit >= 0 ? "up" : "down" } : null}
+              icon={<TodayProfitIcon />}
+              color="mint"
+              actionLabel="Daily Profit →"
+              onClick={() => navigate(buildKpiDestination({ kpi: "daily_profit", activeFilter, singleDate, rangeFrom, rangeTo }))}
+            />
 
-        {/* 5. Weekly Profit — Analytical Sparkline Card (Neon / Lemon Green) */}
-        <StatCard
-          variant="analytical"
-          title={t("dashboard.weeklyProfit") || "Weekly Profit"}
-          value={formatCurrency(weeklyProfit)}
-          subtitle="Current week net profit"
-          sparkline={weeklyProfitSparkline}
-          icon={<WeeklyProfitIcon />}
-          color="emerald"
-          actionLabel="Weekly Profit →"
-          onClick={() => navigate(buildKpiDestination({ kpi: "weekly_profit", activeFilter, singleDate, rangeFrom, rangeTo }))}
-        />
+            {/* 5. Weekly Profit — Analytical Sparkline Card (Neon / Lemon Green) */}
+            <StatCard
+              variant="analytical"
+              title={t("dashboard.weeklyProfit") || "Weekly Profit"}
+              value={formatCurrency(weeklyProfit)}
+              subtitle="Current week net profit"
+              sparkline={weeklyProfitSparkline}
+              icon={<WeeklyProfitIcon />}
+              color="emerald"
+              actionLabel="Weekly Profit →"
+              onClick={() => navigate(buildKpiDestination({ kpi: "weekly_profit", activeFilter, singleDate, rangeFrom, rangeTo }))}
+            />
 
-        {/* 6. Total Profit — Deep Midnight Navy Gradient Feature Card (Neon Green) */}
-        <StatCard
-          variant="feature"
-          title={t("dashboard.totalProfit") || "Total Profit"}
-          value={formatCurrency(totalProfitAmount)}
-          subtitle="Net business profit"
-          progress={totalMarginPct !== null ? { percent: totalMarginPct, label: "Net Margin", sublabel: `${totalMarginPct}%` } : null}
-          icon={<ProfitIcon />}
-          color={totalProfitAmount < 0 ? "red" : "green"}
-          actionLabel="Total Profit →"
-          onClick={() => navigate(buildKpiDestination({ kpi: "total_profit", activeFilter, singleDate, rangeFrom, rangeTo }))}
-        />
+            {/* 6. Total Profit — Deep Midnight Navy Gradient Feature Card (Neon Green) */}
+            <StatCard
+              variant="feature"
+              title={t("dashboard.totalProfit") || "Total Profit"}
+              value={formatCurrency(totalProfitAmount)}
+              subtitle={
+                isSalesman
+                  ? `Net profit (last ${data?.salesmanVisibility?.salesmanVisibilityDays || salesmanVisibilityDays} days)`
+                  : "Net business profit"
+              }
+              progress={totalMarginPct !== null ? { percent: totalMarginPct, label: "Net Margin", sublabel: `${totalMarginPct}%` } : null}
+              icon={<ProfitIcon />}
+              color={totalProfitAmount < 0 ? "red" : "green"}
+              actionLabel="Total Profit →"
+              onClick={() =>
+                navigate(
+                  buildKpiDestination(
+                    isSalesman && activeFilter === "none"
+                      ? {
+                          kpi: "total_profit",
+                          activeFilter: "range",
+                          rangeFrom: data?.salesmanVisibility?.minAllowedDate || minAllowedDate,
+                          rangeTo: data?.salesmanVisibility?.maxAllowedDate || maxAllowedDate
+                        }
+                      : { kpi: "total_profit", activeFilter, singleDate, rangeFrom, rangeTo }
+                  )
+                )
+              }
+            />
+          </>
+        )}
 
         {/* 7. Total Transactions — Floating Glass Card (Electric Blue) */}
         <StatCard
@@ -953,37 +1048,39 @@ export const DashboardPage = () => {
           </div>
         </GlassPanel>
 
-        {/* Profit vs Revenue Analysis Chart */}
-        <GlassPanel tier="moderate" className="dashboard-chart-card">
-          <div className="row-between" style={{ marginBottom: "1rem" }}>
-            <div>
-              <h4 style={{ margin: 0 }}>Profit & Revenue Analysis</h4>
-              <span className="muted" style={{ fontSize: "0.8rem" }}>Comparison of Revenue and Net Profit</span>
+        {/* Profit vs Revenue Analysis Chart (Admin, Developer Super Admin, or Salesman when enabled) */}
+        {canViewProfit && (
+          <GlassPanel tier="moderate" className="dashboard-chart-card">
+            <div className="row-between" style={{ marginBottom: "1rem" }}>
+              <div>
+                <h4 style={{ margin: 0 }}>Profit & Revenue Analysis</h4>
+                <span className="muted" style={{ fontSize: "0.8rem" }}>Comparison of Revenue and Net Profit</span>
+              </div>
+              <span style={{ fontSize: "0.75rem", padding: "0.22rem 0.6rem", borderRadius: "999px", background: "var(--status-ok-bg)", color: "var(--text-success)", fontWeight: 700, border: "1px solid rgba(57, 255, 136, 0.35)" }}>
+                Live Calculation
+              </span>
             </div>
-            <span style={{ fontSize: "0.75rem", padding: "0.22rem 0.6rem", borderRadius: "999px", background: "var(--status-ok-bg)", color: "var(--text-success)", fontWeight: 700, border: "1px solid rgba(57, 255, 136, 0.35)" }}>
-              Live Calculation
-            </span>
-          </div>
 
-          <div className="dashboard-chart-wrap" style={{ height: 280 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={comparativeTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.18} />
-                <XAxis dataKey="label" stroke="var(--muted)" fontSize={12} />
-                <YAxis stroke="var(--muted)" fontSize={12} />
-                <Tooltip
-                  formatter={(val) => [formatCurrency(val)]}
-                  contentStyle={{ background: "var(--dropdown-bg)", border: "1px solid var(--border)", borderRadius: "10px", fontSize: "0.85rem", color: "var(--text)" }}
-                  itemStyle={{ color: "var(--text)" }}
-                  labelStyle={{ color: "var(--text)", fontWeight: 700 }}
-                />
-                <Legend wrapperStyle={{ fontSize: "0.82rem", color: "var(--text)" }} />
-                <Bar dataKey="revenue" name="Revenue (ETB)" fill="#168BFF" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="profit" name="Net Profit (ETB)" fill="#FF6A00" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </GlassPanel>
+            <div className="dashboard-chart-wrap" style={{ height: 280 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={comparativeTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" opacity={0.18} />
+                  <XAxis dataKey="label" stroke="var(--muted)" fontSize={12} />
+                  <YAxis stroke="var(--muted)" fontSize={12} />
+                  <Tooltip
+                    formatter={(val) => [formatCurrency(val)]}
+                    contentStyle={{ background: "var(--dropdown-bg)", border: "1px solid var(--border)", borderRadius: "10px", fontSize: "0.85rem", color: "var(--text)" }}
+                    itemStyle={{ color: "var(--text)" }}
+                    labelStyle={{ color: "var(--text)", fontWeight: 700 }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: "0.82rem", color: "var(--text)" }} />
+                  <Bar dataKey="revenue" name="Revenue (ETB)" fill="#168BFF" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="profit" name="Net Profit (ETB)" fill="#FF6A00" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </GlassPanel>
+        )}
       </div>
 
       {/* SALES BY CATEGORY & DISTRIBUTION (if categories exist) */}

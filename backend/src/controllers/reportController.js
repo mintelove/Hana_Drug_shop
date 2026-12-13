@@ -3,7 +3,7 @@
  */
 import { getSalesTracking, getSalesForExport } from "../services/analyticsService.js";
 import { generatePdfReport, generateCsvReport } from "../services/reportService.js";
-import { buildDateFilter, validateDateParams, getDateLabel } from "../utils/dateFilterUtil.js";
+import { validateDateParams, getDateLabel, resolveEffectiveDateFilter } from "../utils/dateFilterUtil.js";
 
 /**
  * GET /api/reports/export/pdf
@@ -20,8 +20,8 @@ export const exportPdf = async (req, res, next) => {
       });
     }
 
-    const dateFilter = buildDateFilter(req.query);
-    const dateLabel = getDateLabel(req.query);
+    const { dateFilter, visibility } = await resolveEffectiveDateFilter(req.query, req.user.role);
+    const dateLabel = getDateLabel(req.query, visibility);
 
     // Get summary metrics and product breakdown
     const trackingResult = await getSalesTracking({
@@ -63,8 +63,8 @@ export const exportCsv = async (req, res, next) => {
       });
     }
 
-    const dateFilter = buildDateFilter(req.query);
-    const dateLabel = getDateLabel(req.query);
+    const { dateFilter, visibility } = await resolveEffectiveDateFilter(req.query, req.user.role);
+    const dateLabel = getDateLabel(req.query, visibility);
 
     const salesData = await getSalesForExport({
       dateFilter,

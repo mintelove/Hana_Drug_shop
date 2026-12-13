@@ -704,8 +704,11 @@ export const ProductsPage = () => {
   };
 
   const csvExport = useMemo(() => {
+    const header = isAdmin
+      ? ["Drug Name", "Generic Name", "Brand Name", "Category", "Strength", "Dosage Form", "Purchase Price", "Min Selling Price", "Stock Quantity", "Unit"]
+      : ["Drug Name", "Generic Name", "Brand Name", "Category", "Strength", "Dosage Form", "Min Selling Price", "Stock Quantity", "Unit"];
     const rows = [
-      ["Drug Name", "Generic Name", "Brand Name", "Category", "Strength", "Dosage Form", "Purchase Price", "Min Selling Price", "Stock Quantity", "Unit"],
+      header,
       ...filteredProducts.map((p) => [
         `"${(p.name || "").replace(/"/g, '""')}"`,
         `"${(p.genericName || "").replace(/"/g, '""')}"`,
@@ -713,14 +716,14 @@ export const ProductsPage = () => {
         `"${(p.category || "").replace(/"/g, '""')}"`,
         `"${(p.strength || "").replace(/"/g, '""')}"`,
         `"${(p.dosageForm || "").replace(/"/g, '""')}"`,
-        p.purchasedPrice || 0,
+        ...(isAdmin ? [p.purchasedPrice || 0] : []),
         p.minSellingPrice || 0,
         p.quantity || 0,
         `"${(p.unit || "").replace(/"/g, '""')}"`
       ])
     ];
     return rows.map((row) => row.join(",")).join("\n");
-  }, [filteredProducts]);
+  }, [filteredProducts, isAdmin]);
 
   if (initialLoading) {
     return <PageLoader loading={true} message="Loading Drug Stock Management center..." />;
@@ -899,13 +902,15 @@ export const ProductsPage = () => {
               color="red"
               isAlert={inventoryKpis.outOfStockDrugs > 0 && inventoryKpis.totalUnits > 0}
             />
-            <StatCard
-              variant="feature"
-              title="Inventory Cost Value"
-              value={formatCurrency(inventoryKpis.totalPurchaseVal)}
-              subtitle={`Min Retail Value: ${formatCurrency(inventoryKpis.totalSellingVal)}`}
-              color="sky"
-            />
+            {isAdmin && (
+              <StatCard
+                variant="feature"
+                title="Inventory Cost Value"
+                value={formatCurrency(inventoryKpis.totalPurchaseVal)}
+                subtitle={`Min Retail Value: ${formatCurrency(inventoryKpis.totalSellingVal)}`}
+                color="sky"
+              />
+            )}
           </div>
 
           {/* SEARCH, CATEGORY, STOCK STATUS & SORT TOOLBAR (Desktop > 768px) */}
@@ -1185,7 +1190,7 @@ export const ProductsPage = () => {
                     <th>Drug</th>
                     <th>Category</th>
                     <th>Form</th>
-                    <th className="dsm-num-col">Purchase Price</th>
+                    {isAdmin && <th className="dsm-num-col">Purchase Price</th>}
                     <th className="dsm-num-col">
                       {sellingPriceMode === "fixed" ? "Min / Fixed Price" : "Minimum Selling Price"}
                     </th>
@@ -1197,7 +1202,7 @@ export const ProductsPage = () => {
                 <tbody>
                   {paginatedProducts.length === 0 ? (
                     <tr>
-                      <td colSpan={isAdmin ? 9 : 8} className="no-results" style={{ padding: "2.4rem 1rem" }}>
+                      <td colSpan={isAdmin ? 9 : 7} className="no-results" style={{ padding: "2.4rem 1rem" }}>
                         No drugs match your current search or filter criteria.
                       </td>
                     </tr>
@@ -1243,9 +1248,11 @@ export const ProductsPage = () => {
                               {product.dosageForm || product.unit || "—"}
                             </span>
                           </td>
-                          <td className="dsm-num-col">
-                            <span className="dsm-price-purchase">{formatCurrency(product.purchasedPrice || 0)}</span>
-                          </td>
+                          {isAdmin && (
+                            <td className="dsm-num-col">
+                              <span className="dsm-price-purchase">{formatCurrency(product.purchasedPrice || 0)}</span>
+                            </td>
+                          )}
                           <td className="dsm-num-col">
                             <span className="dsm-price-min">{formatCurrency(product.minSellingPrice || 0)}</span>
                             {sellingPriceMode === "fixed" && !(product.minSellingPrice > 0) && (
@@ -2290,10 +2297,12 @@ export const ProductsPage = () => {
                     {[viewingProduct.strength, viewingProduct.dosageForm, viewingProduct.unit].filter(Boolean).join(" • ") || "—"}
                   </strong>
                 </div>
-                <div>
-                  <span className="dsm-detail-label">Purchase Price</span>
-                  <strong>{formatCurrency(viewingProduct.purchasedPrice || 0)}</strong>
-                </div>
+                {isAdmin && (
+                  <div>
+                    <span className="dsm-detail-label">Purchase Price</span>
+                    <strong>{formatCurrency(viewingProduct.purchasedPrice || 0)}</strong>
+                  </div>
+                )}
                 <div>
                   <span className="dsm-detail-label">
                     {sellingPriceMode === "fixed" ? "Min / Fixed Selling Price" : "Minimum Selling Price"}

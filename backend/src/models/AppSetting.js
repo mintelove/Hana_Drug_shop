@@ -10,6 +10,16 @@ const appSettingSchema = new mongoose.Schema(
       enum: VALID_SELLING_PRICE_MODES,
       default: "manual"
     },
+    salesmanCanViewProfit: {
+      type: Boolean,
+      default: false
+    },
+    salesmanVisibilityDays: {
+      type: Number,
+      default: 30,
+      min: 1,
+      max: 3650
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

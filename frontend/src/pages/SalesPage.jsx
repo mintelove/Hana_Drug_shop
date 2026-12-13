@@ -67,8 +67,24 @@ const InventoryBoxIcon = () => (
 export const SalesPage = () => {
   const { user } = useAuth();
   const { t, language } = useI18n();
-  const { sellingPriceMode } = useSellingMode();
+  const {
+    sellingPriceMode,
+    salesmanVisibilityDays,
+    minAllowedDate,
+    maxAllowedDate
+  } = useSellingMode();
   const navigate = useNavigate();
+  const isSalesman = user?.role === "salesman";
+
+  const clampSalesmanDate = useCallback(
+    (val) => {
+      if (!val || !isSalesman) return val;
+      if (minAllowedDate && val < minAllowedDate) return minAllowedDate;
+      if (maxAllowedDate && val > maxAllowedDate) return maxAllowedDate;
+      return val;
+    },
+    [isSalesman, minAllowedDate, maxAllowedDate]
+  );
 
   const isFixedPriceMode = sellingPriceMode === "fixed";
 
@@ -726,20 +742,26 @@ export const SalesPage = () => {
   const handlePeriodChange = (newPeriod) => {
     setPeriodFilter(newPeriod);
     if (!newPeriod) {
-      setDateFilter("");
-      setStartDate("");
-      setEndDate("");
+      if (isSalesman) {
+        setDateFilter("");
+        setStartDate(minAllowedDate || "");
+        setEndDate(maxAllowedDate || "");
+      } else {
+        setDateFilter("");
+        setStartDate("");
+        setEndDate("");
+      }
       return;
     }
     const bounds = calculatePeriodDates(newPeriod);
     if (newPeriod === "today") {
-      setDateFilter(bounds.date);
+      setDateFilter(clampSalesmanDate(bounds.date));
       setStartDate("");
       setEndDate("");
     } else {
       setDateFilter("");
-      setStartDate(bounds.startDate);
-      setEndDate(bounds.endDate);
+      setStartDate(clampSalesmanDate(bounds.startDate));
+      setEndDate(clampSalesmanDate(bounds.endDate));
     }
   };
 
@@ -1612,12 +1634,19 @@ export const SalesPage = () => {
             >
               {SALES_PERIOD_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
-                  {opt.label}
+                  {isSalesman && opt.value === ""
+                    ? `All Permitted (Last ${salesmanVisibilityDays} Days)`
+                    : opt.label}
                 </option>
               ))}
               {periodFilter === "custom" && <option value="custom">Custom Date Range</option>}
             </select>
           </div>
+          {isSalesman && (
+            <span className="muted" style={{ fontSize: "0.74rem", display: "block", marginTop: "0.2rem" }}>
+              Permitted window: Last {salesmanVisibilityDays} days ({minAllowedDate} to {maxAllowedDate})
+            </span>
+          )}
         </div>
 
         <div className="csv-export-group">
@@ -1625,11 +1654,14 @@ export const SalesPage = () => {
           <input
             type="date"
             value={dateFilter}
+            min={isSalesman ? minAllowedDate : undefined}
+            max={isSalesman ? maxAllowedDate : undefined}
             onChange={(e) => {
-              setDateFilter(e.target.value);
+              const clamped = clampSalesmanDate(e.target.value);
+              setDateFilter(clamped);
               setStartDate("");
               setEndDate("");
-              setPeriodFilter(e.target.value ? "custom" : "");
+              setPeriodFilter(clamped ? "custom" : "");
             }}
           />
         </div>
@@ -1638,10 +1670,13 @@ export const SalesPage = () => {
           <input
             type="date"
             value={startDate}
+            min={isSalesman ? minAllowedDate : undefined}
+            max={isSalesman ? maxAllowedDate : undefined}
             onChange={(e) => {
-              setStartDate(e.target.value);
+              const clamped = clampSalesmanDate(e.target.value);
+              setStartDate(clamped);
               setDateFilter("");
-              setPeriodFilter(e.target.value ? "custom" : "");
+              setPeriodFilter(clamped ? "custom" : "");
             }}
           />
         </div>
@@ -1650,10 +1685,13 @@ export const SalesPage = () => {
           <input
             type="date"
             value={endDate}
+            min={isSalesman ? minAllowedDate : undefined}
+            max={isSalesman ? maxAllowedDate : undefined}
             onChange={(e) => {
-              setEndDate(e.target.value);
+              const clamped = clampSalesmanDate(e.target.value);
+              setEndDate(clamped);
               setDateFilter("");
-              setPeriodFilter(e.target.value ? "custom" : "");
+              setPeriodFilter(clamped ? "custom" : "");
             }}
           />
         </div>
@@ -1720,7 +1758,9 @@ export const SalesPage = () => {
           >
             {SALES_PERIOD_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
-                {opt.label}
+                {isSalesman && opt.value === ""
+                  ? `All Permitted (Last ${salesmanVisibilityDays} Days)`
+                  : opt.label}
               </option>
             ))}
             {periodFilter === "custom" && <option value="custom">Custom Date Range</option>}
@@ -1735,11 +1775,14 @@ export const SalesPage = () => {
             type="date"
             className="mef-input"
             value={dateFilter}
+            min={isSalesman ? minAllowedDate : undefined}
+            max={isSalesman ? maxAllowedDate : undefined}
             onChange={(e) => {
-              setDateFilter(e.target.value);
+              const clamped = clampSalesmanDate(e.target.value);
+              setDateFilter(clamped);
               setStartDate("");
               setEndDate("");
-              setPeriodFilter(e.target.value ? "custom" : "");
+              setPeriodFilter(clamped ? "custom" : "");
             }}
           />
         </div>
@@ -1751,10 +1794,13 @@ export const SalesPage = () => {
               type="date"
               className="mef-input"
               value={startDate}
+              min={isSalesman ? minAllowedDate : undefined}
+              max={isSalesman ? maxAllowedDate : undefined}
               onChange={(e) => {
-                setStartDate(e.target.value);
+                const clamped = clampSalesmanDate(e.target.value);
+                setStartDate(clamped);
                 setDateFilter("");
-                setPeriodFilter(e.target.value ? "custom" : "");
+                setPeriodFilter(clamped ? "custom" : "");
               }}
             />
           </label>
@@ -1764,10 +1810,13 @@ export const SalesPage = () => {
               type="date"
               className="mef-input"
               value={endDate}
+              min={isSalesman ? minAllowedDate : undefined}
+              max={isSalesman ? maxAllowedDate : undefined}
               onChange={(e) => {
-                setEndDate(e.target.value);
+                const clamped = clampSalesmanDate(e.target.value);
+                setEndDate(clamped);
                 setDateFilter("");
-                setPeriodFilter(e.target.value ? "custom" : "");
+                setPeriodFilter(clamped ? "custom" : "");
               }}
             />
           </label>

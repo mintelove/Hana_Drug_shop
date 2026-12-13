@@ -3,7 +3,7 @@
  * Pure navigation helper — NO popup, modal, or intermediate empty window.
  */
 
-export function getNotificationDestination(notification, currentUserRole) {
+export function getNotificationDestination(notification, currentUserRole, options = {}) {
   if (!notification) {
     return { path: currentUserRole === "purchaser" ? "/products" : "/" };
   }
@@ -100,15 +100,19 @@ export function getNotificationDestination(notification, currentUserRole) {
     };
   }
 
-  // 3. Profit / Purchases notifications
+  // 3. Profit / Purchases notifications (Admin, Dev Super Admin, or Salesman when enabled)
   if (
     type.includes("profit") ||
     type.includes("purchase") ||
     title.includes("profit") ||
     title.includes("purchase")
   ) {
+    const allowedProfit =
+      currentUserRole === "admin" ||
+      currentUserRole === "developer_super_admin" ||
+      (currentUserRole === "salesman" && Boolean(options?.salesmanCanViewProfit));
     return {
-      path: "/purchases"
+      path: allowedProfit ? "/purchases" : "/"
     };
   }
 

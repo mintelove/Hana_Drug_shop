@@ -4,7 +4,12 @@ import { protect, authorize } from "../middleware/auth.js";
 import { handleValidation } from "../utils/validation.js";
 import { emitStockUpdate } from "../utils/socket.js";
 import { VALID_SELLING_PRICE_MODES } from "../models/AppSetting.js";
-import { getGlobalSettings, updateSellingPriceMode } from "../services/settingsService.js";
+import {
+  getGlobalSettings,
+  updateSellingPriceMode,
+  getSalesmanVisibilitySettings,
+  updateSalesmanVisibilitySettings
+} from "../services/settingsService.js";
 import { isDeveloperSuperAdmin } from "../utils/roles.js";
 import { recordDeveloperAudit } from "../services/developerAuditService.js";
 
@@ -12,14 +17,21 @@ const router = express.Router();
 
 /**
  * GET /api/settings/selling-price-mode
- * Authenticated users (admin, salesman, purchaser) can read the active selling price mode.
+ * Authenticated users (admin, salesman, purchaser, developer_super_admin) can read global POS & visibility settings.
  */
 router.get("/selling-price-mode", protect, async (req, res, next) => {
   try {
-    const setting = await getGlobalSettings();
+    const [setting, salesmanVisibility] = await Promise.all([
+      getGlobalSettings(),
+      getSalesmanVisibilitySettings()
+    ]);
     return res.json({
       success: true,
       sellingPriceMode: setting.sellingPriceMode || "manual",
+      salesmanCanViewProfit: salesmanVisibility.salesmanCanViewProfit,
+      salesmanVisibilityDays: salesmanVisibility.salesmanVisibilityDays,
+      minAllowedDate: salesmanVisibility.minAllowedDate,
+      maxAllowedDate: salesmanVisibility.maxAllowedDate,
       updatedAt: setting.updatedAt,
       updatedBy: setting.updatedBy
         ? {
@@ -33,6 +45,89 @@ router.get("/selling-price-mode", protect, async (req, res, next) => {
     return next(error);
   }
 });
+
+/**
+ * GET /api/settings/salesman-visibility
+ * Returns active Salesman Profit access toggle & rolling historical day bounds.
+ */
+router.get("/salesman-visibility", protect, async (req, res, next) => {
+  try {
+    const visibility = await getSalesmanVisibilitySettings();
+    return res.json({
+      success: true,
+      salesmanCanViewProfit: visibility.salesmanCanViewProfit,
+      salesmanVisibilityDays: visibility.salesmanVisibilityDays,
+      minAllowedDate: visibility.minAllowedDate,
+      maxAllowedDate: visibility.maxAllowedDate,
+      updatedAt: visibility.updatedAt,
+      updatedBy: visibility.updatedBy
+        ? {
+            _id: visibility.updatedBy._id,
+            name: visibility.updatedBy.name,
+            email: visibility.updatedBy.email
+          }
+        : null
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/**
+ * PUT /api/settings/salesman-visibility
+ * Strictly Admin / Developer Super Admin: update Salesman Profit visibility and rolling days window.
+ */
+router.put(
+  "/salesman-visibility",
+  protect,
+  authorize("admin"),
+  [
+    body("salesmanCanViewProfit").isBoolean().withMessage("salesmanCanViewProfit must be true or false."),
+    body("salesmanVisibilityDays")
+      .isInt({ min: 1, max: 3650 })
+      .withMessage("salesmanVisibilityDays must be a whole number between 1 and 3650.")
+  ],
+  handleValidation,
+  async (req, res, next) => {
+    try {
+      const { salesmanCanViewProfit, salesmanVisibilityDays } = req.body;
+      const updated = await updateSalesmanVisibilitySettings(
+        { salesmanCanViewProfit, salesmanVisibilityDays },
+        req.user._id
+      );
+
+      emitStockUpdate({
+        type: "salesman-visibility-updated",
+        salesmanCanViewProfit: updated.salesmanCanViewProfit,
+        salesmanVisibilityDays: updated.salesmanVisibilityDays,
+        minAllowedDate: updated.minAllowedDate,
+        maxAllowedDate: updated.maxAllowedDate
+      });
+
+      if (isDeveloperSuperAdmin(req.user.role)) {
+        await recordDeveloperAudit({
+          req,
+          action: "DEVELOPER_SETTINGS_UPDATED",
+          targetType: "AppSetting",
+          details: `Updated salesman visibility: Profit=${updated.salesmanCanViewProfit}, Days=${updated.salesmanVisibilityDays}.`,
+          status: "success"
+        });
+      }
+
+      return res.json({
+        success: true,
+        salesmanCanViewProfit: updated.salesmanCanViewProfit,
+        salesmanVisibilityDays: updated.salesmanVisibilityDays,
+        minAllowedDate: updated.minAllowedDate,
+        maxAllowedDate: updated.maxAllowedDate,
+        updatedAt: updated.updatedAt,
+        message: "Salesman data visibility settings saved successfully."
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
 
 /**
  * PUT /api/settings/selling-price-mode

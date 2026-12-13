@@ -2,13 +2,35 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { api } from "../api/client";
 import { useAuth } from "./AuthContext";
 import { useSocket } from "../hooks/useSocket";
+import { formatLocalDate } from "../utils/datePeriods";
+
+const computeFallbackWindow = (days = 30) => {
+  const safeDays = Math.min(3650, Math.max(1, Number.parseInt(days, 10) || 30));
+  const end = new Date();
+  const start = new Date();
+  start.setDate(start.getDate() - (safeDays - 1));
+  return {
+    days: safeDays,
+    minAllowedDate: formatLocalDate(start),
+    maxAllowedDate: formatLocalDate(end)
+  };
+};
+
+const defaultWindow = computeFallbackWindow(30);
 
 const SellingModeContext = createContext({
   sellingPriceMode: "manual",
   modeLoading: false,
   modeUpdatedAt: null,
+  salesmanCanViewProfit: false,
+  salesmanVisibilityDays: 30,
+  minAllowedDate: defaultWindow.minAllowedDate,
+  maxAllowedDate: defaultWindow.maxAllowedDate,
+  visibilityUpdatedAt: null,
   refreshSellingMode: async () => "manual",
-  saveSellingPriceMode: async () => {}
+  refreshSalesmanVisibility: async () => ({ salesmanCanViewProfit: false, salesmanVisibilityDays: 30 }),
+  saveSellingPriceMode: async () => {},
+  saveSalesmanVisibility: async () => {}
 });
 
 export const SellingModeProvider = ({ children }) => {
@@ -17,10 +39,35 @@ export const SellingModeProvider = ({ children }) => {
   const [modeLoading, setModeLoading] = useState(false);
   const [modeUpdatedAt, setModeUpdatedAt] = useState(null);
 
+  const [salesmanCanViewProfit, setSalesmanCanViewProfit] = useState(false);
+  const [salesmanVisibilityDays, setSalesmanVisibilityDays] = useState(30);
+  const [minAllowedDate, setMinAllowedDate] = useState(defaultWindow.minAllowedDate);
+  const [maxAllowedDate, setMaxAllowedDate] = useState(defaultWindow.maxAllowedDate);
+  const [visibilityUpdatedAt, setVisibilityUpdatedAt] = useState(null);
+
+  const applyVisibilityPayload = useCallback((payload) => {
+    const canView = Boolean(payload?.salesmanCanViewProfit);
+    const days = Math.min(3650, Math.max(1, Number(payload?.salesmanVisibilityDays) || 30));
+    const fallback = computeFallbackWindow(days);
+    setSalesmanCanViewProfit(canView);
+    setSalesmanVisibilityDays(fallback.days);
+    setMinAllowedDate(payload?.minAllowedDate || fallback.minAllowedDate);
+    setMaxAllowedDate(payload?.maxAllowedDate || fallback.maxAllowedDate);
+    if (payload?.updatedAt) {
+      setVisibilityUpdatedAt(payload.updatedAt);
+    }
+  }, []);
+
   const refreshSellingMode = useCallback(async () => {
     if (!user) {
       setSellingPriceMode("manual");
       setModeUpdatedAt(null);
+      setSalesmanCanViewProfit(false);
+      const fb = computeFallbackWindow(30);
+      setSalesmanVisibilityDays(fb.days);
+      setMinAllowedDate(fb.minAllowedDate);
+      setMaxAllowedDate(fb.maxAllowedDate);
+      setVisibilityUpdatedAt(null);
       return "manual";
     }
     try {
@@ -29,13 +76,27 @@ export const SellingModeProvider = ({ children }) => {
       const mode = res.data?.sellingPriceMode === "fixed" ? "fixed" : "manual";
       setSellingPriceMode(mode);
       setModeUpdatedAt(res.data?.updatedAt || null);
+      if (typeof res.data?.salesmanCanViewProfit === "boolean" || res.data?.salesmanVisibilityDays) {
+        applyVisibilityPayload(res.data);
+      }
       return mode;
     } catch {
       return "manual";
     } finally {
       setModeLoading(false);
     }
-  }, [user]);
+  }, [user, applyVisibilityPayload]);
+
+  const refreshSalesmanVisibility = useCallback(async () => {
+    if (!user) return { salesmanCanViewProfit: false, salesmanVisibilityDays: 30 };
+    try {
+      const res = await api.get("/settings/salesman-visibility");
+      applyVisibilityPayload(res.data);
+      return res.data;
+    } catch {
+      return { salesmanCanViewProfit, salesmanVisibilityDays };
+    }
+  }, [user, applyVisibilityPayload, salesmanCanViewProfit, salesmanVisibilityDays]);
 
   useEffect(() => {
     refreshSellingMode();
@@ -46,6 +107,8 @@ export const SellingModeProvider = ({ children }) => {
     if (payload?.type === "selling-mode-updated" && payload?.sellingPriceMode) {
       setSellingPriceMode(payload.sellingPriceMode === "fixed" ? "fixed" : "manual");
       setModeUpdatedAt(new Date().toISOString());
+    } else if (payload?.type === "salesman-visibility-updated") {
+      applyVisibilityPayload({ ...payload, updatedAt: new Date().toISOString() });
     }
   });
 
@@ -59,15 +122,47 @@ export const SellingModeProvider = ({ children }) => {
     return res.data;
   }, []);
 
+  const saveSalesmanVisibility = useCallback(
+    async ({ salesmanCanViewProfit: nextCanView, salesmanVisibilityDays: nextDays }) => {
+      const res = await api.put("/settings/salesman-visibility", {
+        salesmanCanViewProfit: Boolean(nextCanView),
+        salesmanVisibilityDays: Number(nextDays)
+      });
+      applyVisibilityPayload({ ...res.data, updatedAt: res.data?.updatedAt || new Date().toISOString() });
+      return res.data;
+    },
+    [applyVisibilityPayload]
+  );
+
   const value = useMemo(
     () => ({
       sellingPriceMode,
       modeLoading,
       modeUpdatedAt,
+      salesmanCanViewProfit,
+      salesmanVisibilityDays,
+      minAllowedDate,
+      maxAllowedDate,
+      visibilityUpdatedAt,
       refreshSellingMode,
-      saveSellingPriceMode
+      refreshSalesmanVisibility,
+      saveSellingPriceMode,
+      saveSalesmanVisibility
     }),
-    [sellingPriceMode, modeLoading, modeUpdatedAt, refreshSellingMode, saveSellingPriceMode]
+    [
+      sellingPriceMode,
+      modeLoading,
+      modeUpdatedAt,
+      salesmanCanViewProfit,
+      salesmanVisibilityDays,
+      minAllowedDate,
+      maxAllowedDate,
+      visibilityUpdatedAt,
+      refreshSellingMode,
+      refreshSalesmanVisibility,
+      saveSellingPriceMode,
+      saveSalesmanVisibility
+    ]
   );
 
   return (

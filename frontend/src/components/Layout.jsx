@@ -6,6 +6,7 @@ import { useTheme } from "../context/ThemeContext";
 import { ChangeCredentialsModal } from "./ChangeCredentialsModal";
 import { ForcePasswordChangeModal } from "./ForcePasswordChangeModal";
 import { useNotifications } from "../context/NotificationContext";
+import { useSellingMode } from "../context/SellingModeContext";
 import { InAppToasts, NotificationPanel } from "./NotificationUI";
 import { HanaLogo } from "./HanaLogo";
 import { LivingHeartbeat } from "./LivingHeartbeat";
@@ -135,6 +136,8 @@ export const Layout = () => {
   const location = useLocation();
   const isAdmin = isAdminOrDev(user?.role);
   const isDeveloper = isDeveloperSuperAdmin(user?.role);
+  const { salesmanCanViewProfit } = useSellingMode();
+  const canViewProfit = isAdmin || (user?.role === "salesman" && salesmanCanViewProfit);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -204,7 +207,9 @@ export const Layout = () => {
     ...(user?.role !== "purchaser"
       ? [{ path: "/sales", label: t("nav.sales"), icon: <SalesIcon /> }]
       : []),
-    { path: "/purchases", label: t("nav.purchases") || "Profit", icon: <ProfitIcon /> },
+    ...(canViewProfit
+      ? [{ path: "/purchases", label: t("nav.purchases") || "Profit", icon: <ProfitIcon /> }]
+      : []),
     ...(isAdmin
       ? [{ path: "/users", label: t("nav.users"), icon: <UsersIcon /> }]
       : []),

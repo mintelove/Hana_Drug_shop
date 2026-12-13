@@ -8,16 +8,39 @@ import { handleValidation } from "../utils/validation.js";
 import { emitStockUpdate } from "../utils/socket.js";
 import { EditRequest } from "../models/EditRequest.js";
 import { APP_CURRENCY, getRecordCurrency, toAppCurrency } from "../utils/currency.js";
-import { buildDateFilter, getDateLabel } from "../utils/dateFilterUtil.js";
+import { getDateLabel, resolveEffectiveDateFilter } from "../utils/dateFilterUtil.js";
 import { notifySaleCreated, notifyLowStock } from "../services/notificationService.js";
-import { getSellingPriceMode } from "../services/settingsService.js";
-import { isAdminOrDev } from "../utils/roles.js";
+import { getSellingPriceMode, getSalesmanVisibilitySettings } from "../services/settingsService.js";
+import { isAdminOrDev, ROLE_SALESMAN } from "../utils/roles.js";
 
 const router = express.Router();
 
-const buildSalesListQuery = (req) => {
+const requireProfitAccess = async (req, res, next) => {
+  if (isAdminOrDev(req.user.role)) return next();
+  if (req.user.role === ROLE_SALESMAN) {
+    const visibility = await getSalesmanVisibilitySettings();
+    if (visibility.salesmanCanViewProfit) {
+      req.salesmanVisibility = visibility;
+      return next();
+    }
+    return res.status(403).json({
+      message: "Profit viewing is disabled for salesmen by Admin."
+    });
+  }
+  return res.status(403).json({ message: "Forbidden. Access denied." });
+};
+
+const sanitizeSaleForRole = (sale, role) => {
+  const data = sale?.toObject ? sale.toObject() : { ...sale };
+  if (!isAdminOrDev(role)) {
+    delete data.purchased_price;
+  }
+  return data;
+};
+
+const buildSalesListQuery = async (req) => {
   const roleQuery = isAdminOrDev(req.user.role) ? {} : { salesman_id: req.user._id };
-  const dateFilter = buildDateFilter(req.query);
+  const { dateFilter, visibility } = await resolveEffectiveDateFilter(req.query, req.user.role);
   let vatQuery = {};
   if (req.query.vatFilter === "with") {
     vatQuery = { vatApplied: true };
@@ -30,21 +53,25 @@ const buildSalesListQuery = (req) => {
     req.query.activeOnly === "true"
       ? { status: { $in: ["active", "pending_return", "return_rejected"] } }
       : {};
-  return { ...roleQuery, ...dateFilter, ...vatQuery, ...statusQuery };
+  return {
+    query: { ...roleQuery, ...dateFilter, ...vatQuery, ...statusQuery },
+    visibility
+  };
 };
 
 router.get("/", protect, async (req, res, next) => {
   try {
-    const query = buildSalesListQuery(req);
+    const { query } = await buildSalesListQuery(req);
 
     const sales = await Sale.find(query).sort({ createdAt: -1 }).populate("salesman_id", "name email");
     const normalizedSales = sales.map((sale) => {
       const sourceCurrency = getRecordCurrency(sale.currency);
-      if (sourceCurrency === APP_CURRENCY) return sale;
-      const data = sale.toObject();
-      data.unit_price = toAppCurrency(data.unit_price, sourceCurrency);
-      data.total_price = toAppCurrency(data.total_price, sourceCurrency);
-      data.currency = APP_CURRENCY;
+      const data = sanitizeSaleForRole(sale, req.user.role);
+      if (sourceCurrency !== APP_CURRENCY) {
+        data.unit_price = toAppCurrency(data.unit_price, sourceCurrency);
+        data.total_price = toAppCurrency(data.total_price, sourceCurrency);
+        data.currency = APP_CURRENCY;
+      }
       return data;
     });
 
@@ -76,13 +103,13 @@ router.get("/", protect, async (req, res, next) => {
 
 router.get("/export/csv", protect, async (req, res, next) => {
   try {
-    const query = buildSalesListQuery(req);
+    const { query, visibility } = await buildSalesListQuery(req);
 
     const sales = await Sale.find(query)
       .sort({ createdAt: -1 })
       .populate("salesman_id", "name email");
 
-    const dateLabel = getDateLabel(req.query);
+    const dateLabel = getDateLabel(req.query, visibility);
     const shopName = "Hana Drug Shop";
     const salesmanName = req.user.name;
 
@@ -117,7 +144,7 @@ router.get("/export/csv", protect, async (req, res, next) => {
 
 router.get("/export/pdf", protect, async (req, res, next) => {
   try {
-    const query = buildSalesListQuery(req);
+    const { query, visibility } = await buildSalesListQuery(req);
 
     const sales = await Sale.find(query)
       .sort({ createdAt: -1 })
@@ -187,7 +214,7 @@ router.get("/export/pdf", protect, async (req, res, next) => {
 
     // Right metadata
     doc.fillColor("#ffffff").font("Helvetica-Oblique").fontSize(10)
-      .text(`Period: ${getDateLabel(req.query)}`, LEFT, 48, { width: PAGE_W, align: "right" });
+      .text(`Period: ${getDateLabel(req.query, visibility)}`, LEFT, 48, { width: PAGE_W, align: "right" });
 
     doc.fillColor("#ffffff").font("Helvetica-Oblique").fontSize(8)
       .text(`Generated: ${new Date().toLocaleString()}`, LEFT, 68, { width: PAGE_W, align: "right" });
@@ -287,22 +314,9 @@ function formatCurrencyManual(amount) {
 
 router.get("/export-csv", protect, async (req, res, next) => {
   try {
-    const { from, to } = req.query;
-    const query = isAdminOrDev(req.user.role) ? {} : { salesman_id: req.user._id };
-
-    if (from || to) {
-      query.createdAt = {};
-      if (from) {
-        const startDate = new Date(from);
-        startDate.setHours(0, 0, 0, 0);
-        query.createdAt.$gte = startDate;
-      }
-      if (to) {
-        const endDate = new Date(to);
-        endDate.setHours(23, 59, 59, 999);
-        query.createdAt.$lte = endDate;
-      }
-    }
+    const roleQuery = isAdminOrDev(req.user.role) ? {} : { salesman_id: req.user._id };
+    const { dateFilter } = await resolveEffectiveDateFilter(req.query, req.user.role);
+    const query = { ...roleQuery, ...dateFilter };
 
     if (req.query.vatFilter === "with") {
       query.vatApplied = true;
@@ -439,12 +453,12 @@ async function buildProfitData(query, user, vatFilter = "all") {
   return { transactions, byProduct, totalProfit, totalItemsSold };
 }
 
-router.get("/purchases/export/csv", protect, authorize("salesman", "admin", "purchaser"), async (req, res, next) => {
+router.get("/purchases/export/csv", protect, authorize("admin", "salesman"), requireProfitAccess, async (req, res, next) => {
   try {
     const { vatFilter = "all" } = req.query;
-    const dateFilter = buildDateFilter(req.query);
+    const { dateFilter, visibility } = await resolveEffectiveDateFilter(req.query, req.user.role);
     const profitData = await buildProfitData({ ...dateFilter }, req.user, vatFilter);
-    const dateLabel = getDateLabel(req.query);
+    const dateLabel = getDateLabel(req.query, visibility);
     const shopName = "Hana Drug Shop";
 
     const metadata = [
@@ -489,12 +503,12 @@ router.get("/purchases/export/csv", protect, authorize("salesman", "admin", "pur
 });
 
 // Profit PDF Export
-router.get("/purchases/export/pdf", protect, authorize("salesman", "admin", "purchaser"), async (req, res, next) => {
+router.get("/purchases/export/pdf", protect, authorize("admin", "salesman"), requireProfitAccess, async (req, res, next) => {
   try {
     const { vatFilter = "all" } = req.query;
-    const dateFilter = buildDateFilter(req.query);
+    const { dateFilter, visibility } = await resolveEffectiveDateFilter(req.query, req.user.role);
     const profitData = await buildProfitData({ ...dateFilter }, req.user, vatFilter);
-    const dateLabel = getDateLabel(req.query);
+    const dateLabel = getDateLabel(req.query, visibility);
     const shopName = "Hana Drug Shop";
 
     const doc = new PDFDocument({ margin: 30, size: "A4", bufferPages: true });
@@ -692,11 +706,11 @@ router.get("/purchases/export/pdf", protect, authorize("salesman", "admin", "pur
   }
 });
 
-// Profit JSON endpoint (main data for frontend)
-router.get("/purchases", protect, authorize("salesman", "admin", "purchaser"), async (req, res, next) => {
+// Profit JSON endpoint (Admin / Developer Super Admin, or Salesman when enabled & within rolling window)
+router.get("/purchases", protect, authorize("admin", "salesman"), requireProfitAccess, async (req, res, next) => {
   try {
     const { vatFilter = "all" } = req.query;
-    const dateFilter = buildDateFilter(req.query);
+    const { dateFilter } = await resolveEffectiveDateFilter(req.query, req.user.role);
     const profitData = await buildProfitData({ ...dateFilter }, req.user, vatFilter);
     return res.json(profitData);
   } catch (error) {
@@ -886,7 +900,7 @@ router.put("/:id", protect, authorize("salesman", "admin"), async (req, res, nex
 
     emitStockUpdate({ type: "sale-edited", saleId: sale._id });
 
-    return res.json({ success: true, sale });
+    return res.json({ success: true, sale: sanitizeSaleForRole(sale, req.user.role) });
   } catch (error) {
     return next(error);
   }
@@ -997,18 +1011,19 @@ router.post(
         sellingPriceMode
       });
 
+      const socketSafeSale = sanitizeSaleForRole(sale, "salesman");
       emitStockUpdate({
         type: "sale-created",
         productId: product._id,
         remainingQuantity: product.quantity,
-        sale
+        sale: socketSafeSale
       });
 
       // Fire notifications asynchronously — never block the sale response
       notifySaleCreated(sale, req.user).catch(() => {});
       notifyLowStock(product).catch(() => {});
 
-      return res.status(201).json(sale);
+      return res.status(201).json(sanitizeSaleForRole(sale, req.user.role));
     } catch (error) {
       return next(error);
     }
@@ -1024,7 +1039,11 @@ router.get("/:id", protect, async (req, res, next) => {
 
     const query = isAdminOrDev(req.user.role)
       ? { _id: req.params.id }
-      : { _id: req.params.id, salesman_id: req.user._id };
+      : {
+          _id: req.params.id,
+          salesman_id: req.user._id,
+          ...(await resolveEffectiveDateFilter({}, req.user.role)).dateFilter
+        };
 
     const sale = await Sale.findOne(query)
       .populate("salesman_id", "name email role")
@@ -1037,7 +1056,7 @@ router.get("/:id", protect, async (req, res, next) => {
       });
     }
 
-    return res.json({ success: true, sale });
+    return res.json({ success: true, sale: sanitizeSaleForRole(sale, req.user.role) });
   } catch (error) {
     return next(error);
   }

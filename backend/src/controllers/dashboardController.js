@@ -8,7 +8,7 @@ import {
   getSalesTracking,
   getWeekOffset
 } from "../services/analyticsService.js";
-import { buildDateFilter, validateDateParams } from "../utils/dateFilterUtil.js";
+import { buildDateFilter, validateDateParams, resolveEffectiveDateFilter } from "../utils/dateFilterUtil.js";
 
 /**
  * GET /api/dashboard/admin
@@ -17,10 +17,11 @@ export const getAdminDashboard = async (req, res, next) => {
   try {
     const weekOffset = getWeekOffset(req.query.weekOffset);
     const dateFilter = buildDateFilter(req.query);
+    const hasExplicitDateFilter = Object.keys(dateFilter).length > 0;
 
     const [metrics, chartData] = await Promise.all([
-      getDashboardMetrics({ dateFilter, isAdmin: true }),
-      getDashboardTrendData({}, weekOffset, dateFilter)
+      getDashboardMetrics({ dateFilter, hasExplicitDateFilter, isAdmin: true }),
+      getDashboardTrendData({}, weekOffset, dateFilter, hasExplicitDateFilter, null)
     ]);
 
     return res.json({
@@ -56,11 +57,26 @@ export const getSalesmanDashboard = async (req, res, next) => {
   try {
     const weekOffset = getWeekOffset(req.query.weekOffset);
     const userObjectId = new mongoose.Types.ObjectId(req.user._id);
-    const dateFilter = buildDateFilter(req.query);
+    const { dateFilter, hasExplicitDateFilter, visibility } = await resolveEffectiveDateFilter(req.query, req.user.role);
+    const visibilityWindow = visibility
+      ? { windowStart: visibility.windowStart, windowEnd: visibility.windowEnd }
+      : null;
 
     const [metrics, chartData] = await Promise.all([
-      getDashboardMetrics({ dateFilter, userId: req.user._id, isAdmin: false }),
-      getDashboardTrendData({ salesman_id: userObjectId }, weekOffset, dateFilter)
+      getDashboardMetrics({
+        dateFilter,
+        hasExplicitDateFilter,
+        visibilityWindow,
+        userId: req.user._id,
+        isAdmin: false
+      }),
+      getDashboardTrendData(
+        { salesman_id: userObjectId },
+        weekOffset,
+        dateFilter,
+        hasExplicitDateFilter,
+        visibilityWindow
+      )
     ]);
 
     return res.json({
@@ -76,6 +92,14 @@ export const getSalesmanDashboard = async (req, res, next) => {
       weeklyTrend: chartData.weeklyPerformance,
       dailyWeekTrend: chartData.dailyWeekTrend,
       weeklyPerformance: chartData.weeklyPerformance,
+      salesmanVisibility: visibility
+        ? {
+            salesmanCanViewProfit: visibility.salesmanCanViewProfit,
+            salesmanVisibilityDays: visibility.salesmanVisibilityDays,
+            minAllowedDate: visibility.minAllowedDate,
+            maxAllowedDate: visibility.maxAllowedDate
+          }
+        : null,
       chartMeta: {
         weekOffset: chartData.weekOffset,
         selectedWeekStart: chartData.selectedWeekStart,
@@ -100,7 +124,7 @@ export const getSalesTrackingHandler = async (req, res, next) => {
       return res.status(400).json({ success: false, message: validationErrors[0], errors: validationErrors });
     }
 
-    const dateFilter = buildDateFilter(req.query);
+    const { dateFilter } = await resolveEffectiveDateFilter(req.query, req.user.role);
     const result = await getSalesTracking({
       dateFilter,
       userId: req.user._id,
