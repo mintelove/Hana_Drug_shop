@@ -1434,23 +1434,18 @@ export const ProductsPage = () => {
                     )}
                     <th>Drug</th>
                     <th>Category</th>
-                    <th>Form</th>
-                    {isAdmin && <th className="dsm-num-col">Purchase Price</th>}
                     <th className="dsm-num-col">
-                      {sellingPriceMode === "fixed" ? "Min / Fixed Price" : "Minimum Selling Price"}
+                      {sellingPriceMode === "fixed" ? "Price (Min / Fixed)" : "Price (ETB)"}
                     </th>
-                    <th className="dsm-num-col">Batches</th>
-                    <th className="dsm-num-col">Total Stock</th>
-                    <th>Earliest Expiry</th>
-                    <th>Expiry Status</th>
-                    <th>Stock Status</th>
+                    <th className="dsm-num-col">Stock &amp; Batches</th>
+                    <th>Expiry &amp; Status</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {paginatedProducts.length === 0 ? (
                     <tr>
-                      <td colSpan={isAdmin ? 12 : 10} className="no-results" style={{ padding: "2.4rem 1rem" }}>
+                      <td colSpan={isAdmin ? 7 : 6} className="no-results" style={{ padding: "2.4rem 1rem" }}>
                         No drugs match your current search or filter criteria.
                       </td>
                     </tr>
@@ -1460,7 +1455,8 @@ export const ProductsPage = () => {
                       const bs = product.batchSummary || {};
                       const expMeta = getExpiryBadgeMeta(bs.expiryStatus);
                       const isChecked = selectedIds.includes(product._id);
-                      const metaParts = [product.genericName, product.strength].filter(Boolean);
+                      const metaParts = [product.genericName, product.strength, product.dosageForm || product.unit].filter(Boolean);
+                      const deskMenuOpen = openMenuId === `desk-${product._id}`;
 
                       return (
                         <tr key={product._id} className={isChecked ? "is-selected" : ""}>
@@ -1493,28 +1489,33 @@ export const ProductsPage = () => {
                           <td>
                             <span className="dsm-cat-badge">{product.category}</span>
                           </td>
-                          <td>
-                            <span className="dsm-form-text">
-                              {product.dosageForm || product.unit || "—"}
-                            </span>
-                          </td>
-                          {isAdmin && (
-                            <td className="dsm-num-col">
-                              <span className="dsm-price-purchase">{formatCurrency(product.purchasedPrice || 0)}</span>
-                            </td>
-                          )}
                           <td className="dsm-num-col">
                             <span className="dsm-price-min">{formatCurrency(product.minSellingPrice || 0)}</span>
                             {sellingPriceMode === "fixed" && !(product.minSellingPrice > 0) && (
                               <span className="dsm-missing-dot" title="Missing price for Fixed Mode">!</span>
                             )}
+                            {isAdmin && (
+                              <div className="dsm-cell-sub">
+                                Cost: {formatCurrency(product.purchasedPrice || 0)}
+                              </div>
+                            )}
                           </td>
                           <td className="dsm-num-col">
-                            <span className="dsm-batch-count-chip">{bs.batchCount ?? 0}</span>
-                          </td>
-                          <td className="dsm-num-col">
-                            <strong className="dsm-qty-val">{product.quantity ?? 0}</strong>
-                            {product.unit && <span className="dsm-qty-unit"> {product.unit}</span>}
+                            <div>
+                              <strong className="dsm-qty-val">{product.quantity ?? 0}</strong>
+                              {product.unit && <span className="dsm-qty-unit"> {product.unit}</span>}
+                            </div>
+                            <div style={{ marginTop: "0.2rem" }}>
+                              <button
+                                type="button"
+                                className="dsm-batch-count-chip"
+                                style={{ border: "none", cursor: "pointer" }}
+                                onClick={() => openBatchesForProduct(product, false)}
+                                title="Open drug batch list"
+                              >
+                                {bs.batchCount ?? 0} {(bs.batchCount ?? 0) === 1 ? "batch" : "batches"}
+                              </button>
+                            </div>
                             {bs.expiredQuantity > 0 && (
                               <div className="dsm-expired-split-note">
                                 {bs.sellableQuantity} valid / {bs.expiredQuantity} exp
@@ -1522,39 +1523,31 @@ export const ProductsPage = () => {
                             )}
                           </td>
                           <td>
-                            <span className="dsm-expiry-date-text">
-                              {bs.earliestExpiryDate || "—"}
-                            </span>
-                            {typeof bs.daysUntilEarliestExpiry === "number" && (
-                              <div className="dsm-cell-sub">
-                                {bs.daysUntilEarliestExpiry < 0
-                                  ? `${Math.abs(bs.daysUntilEarliestExpiry)}d past`
-                                  : bs.daysUntilEarliestExpiry === 0
-                                    ? "Today"
-                                    : `${bs.daysUntilEarliestExpiry}d left`}
-                              </div>
-                            )}
+                            <div>
+                              <span className="dsm-expiry-date-text">
+                                {bs.earliestExpiryDate || "—"}
+                              </span>
+                              {typeof bs.daysUntilEarliestExpiry === "number" && (
+                                <span className="dsm-cell-sub" style={{ marginLeft: "0.35rem" }}>
+                                  ({bs.daysUntilEarliestExpiry < 0
+                                    ? `${Math.abs(bs.daysUntilEarliestExpiry)}d past`
+                                    : bs.daysUntilEarliestExpiry === 0
+                                      ? "Today"
+                                      : `${bs.daysUntilEarliestExpiry}d left`})
+                                </span>
+                              )}
+                            </div>
+                            <div className="dsm-desktop-status-stack">
+                              <span className={`dsm-status-pill dsm-status-pill--${expMeta.tone}`}>
+                                {expMeta.label}
+                              </span>
+                              <span className={`dsm-status-pill dsm-status-pill--${status.tone}`}>
+                                {status.label}
+                              </span>
+                            </div>
                           </td>
                           <td>
-                            <span className={`dsm-status-pill dsm-status-pill--${expMeta.tone}`}>
-                              {expMeta.label}
-                            </span>
-                          </td>
-                          <td>
-                            <span className={`dsm-status-pill dsm-status-pill--${status.tone}`}>
-                              {status.label}
-                            </span>
-                          </td>
-                          <td>
-                            <div className="dsm-row-actions">
-                              <button
-                                type="button"
-                                className="dsm-act-btn"
-                                onClick={() => setViewingProduct(product)}
-                                title="View drug details"
-                              >
-                                View
-                              </button>
+                            <div className="dsm-row-actions" onClick={(e) => e.stopPropagation()}>
                               <button
                                 type="button"
                                 className="dsm-act-btn dsm-act-btn--batch"
@@ -1564,32 +1557,65 @@ export const ProductsPage = () => {
                                 Batches ({bs.batchCount ?? 0})
                               </button>
                               {isAdmin && (
-                                <>
+                                <button
+                                  type="button"
+                                  className="dsm-act-btn"
+                                  onClick={() => onEdit(product)}
+                                  title="Edit drug"
+                                >
+                                  Edit
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="dsm-act-btn"
+                                aria-label={`More actions for ${product.name}`}
+                                aria-expanded={deskMenuOpen}
+                                onClick={() => setOpenMenuId(deskMenuOpen ? null : `desk-${product._id}`)}
+                              >
+                                ⋮
+                              </button>
+
+                              {deskMenuOpen && (
+                                <div className="dsm-desktop-menu" role="menu">
                                   <button
                                     type="button"
-                                    className="dsm-act-btn"
-                                    onClick={() => onEdit(product)}
-                                    title="Edit drug"
+                                    role="menuitem"
+                                    className="dsm-mobile-menu__item"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      setViewingProduct(product);
+                                    }}
                                   >
-                                    Edit
+                                    View Details
                                   </button>
-                                  <button
-                                    type="button"
-                                    className="dsm-act-btn dsm-act-btn--stock"
-                                    onClick={() => openStockModal(product)}
-                                    title="Update stock quantity"
-                                  >
-                                    Stock
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="dsm-act-btn dsm-act-btn--delete"
-                                    onClick={() => onRequestDeleteDrug(product)}
-                                    title="Safe delete drug"
-                                  >
-                                    Delete
-                                  </button>
-                                </>
+                                  {isAdmin && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="dsm-mobile-menu__item"
+                                        onClick={() => {
+                                          setOpenMenuId(null);
+                                          openStockModal(product);
+                                        }}
+                                      >
+                                        Update Stock
+                                      </button>
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="dsm-mobile-menu__item dsm-mobile-menu__item--danger"
+                                        onClick={() => {
+                                          setOpenMenuId(null);
+                                          onRequestDeleteDrug(product);
+                                        }}
+                                      >
+                                        Safe Delete
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
                               )}
                             </div>
                           </td>
@@ -3001,12 +3027,11 @@ export const ProductsPage = () => {
                     <table>
                       <thead>
                         <tr>
-                          <th>Batch #</th>
-                          <th className="dsm-num-col">Remaining</th>
+                          <th>Batch # &amp; Supplier</th>
+                          <th className="dsm-num-col">Remaining Qty</th>
                           {isAdmin && <th className="dsm-num-col">Purchase</th>}
                           <th>Expiry Date</th>
                           <th>Days Left</th>
-                          <th>Supplier</th>
                           <th>Status</th>
                           {isAdmin && <th style={{ textAlign: "right" }}>Actions</th>}
                         </tr>
@@ -3031,9 +3056,10 @@ export const ProductsPage = () => {
                             <tr key={b._id}>
                               <td>
                                 <strong>{b.batchNumber}</strong>
-                                {b.isInitialStockMigration && (
-                                  <div className="muted" style={{ fontSize: "0.7rem" }}>Initial 2028-01-01</div>
-                                )}
+                                <div className="muted" style={{ fontSize: "0.73rem" }}>
+                                  {b.supplier || "—"}
+                                  {b.isInitialStockMigration ? " • Initial 2028-01-01" : ""}
+                                </div>
                               </td>
                               <td className="dsm-num-col">
                                 <strong>{b.remainingQuantity}</strong> / {b.initialQuantity}
@@ -3043,7 +3069,6 @@ export const ProductsPage = () => {
                               )}
                               <td>{b.expiryDateFormatted}</td>
                               <td>{daysText}</td>
-                              <td>{b.supplier || "—"}</td>
                               <td>
                                 <span className={`dsm-status-pill dsm-status-pill--${tone}`}>
                                   {b.status}
