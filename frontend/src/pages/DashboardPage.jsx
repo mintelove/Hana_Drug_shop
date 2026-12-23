@@ -194,6 +194,7 @@ export const DashboardPage = () => {
   const [rangeTo, setRangeTo] = useState("");
   const [activeFilter, setActiveFilter] = useState("none");
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [expandedAlertIds, setExpandedAlertIds] = useState({});
   const [weekOffset, setWeekOffset] = useState(0);
   const [clockNow, setClockNow] = useState(() => new Date());
 
@@ -902,47 +903,61 @@ export const DashboardPage = () => {
                     : alert.daysRemaining === 0
                       ? "Expires Today"
                       : `${alert.daysRemaining}d left`;
+                const isExpanded = Boolean(expandedAlertIds[alert.batchId]);
+                const batchDest = `/products?openBatches=${encodeURIComponent(alert.productId)}&search=${encodeURIComponent(alert.drugName)}`;
 
                 return (
                   <div
                     key={alert.batchId}
                     className={`expiry-alert-row expiry-alert-row--${alert.severity}`}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() =>
-                      navigate(
-                        `/products?openBatches=${encodeURIComponent(alert.productId)}&search=${encodeURIComponent(alert.drugName)}`
-                      )
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        navigate(
-                          `/products?openBatches=${encodeURIComponent(alert.productId)}&search=${encodeURIComponent(alert.drugName)}`
-                        );
-                      }
-                    }}
                   >
-                    <div className="expiry-alert-row__main">
+                    <div className="expiry-alert-row__top">
                       <div className="expiry-alert-row__title">
-                        <strong>{alert.drugName}</strong>
-                        <span className="expiry-batch-tag">Batch: {alert.batchNumber}</span>
-                        {alert.isLowStock && <span className="expiry-low-tag">Low Stock</span>}
+                        <strong className="expiry-alert-row__drug">{alert.drugName}</strong>
+                        <span className={`expiry-severity-pill expiry-severity-pill--${alert.severity}`}>
+                          {isExp ? "Critical / Expired" : "Critical / Near Expiry"}
+                        </span>
                       </div>
-                      <div className="expiry-alert-row__meta">
-                        <span>Remaining: <strong>{alert.remainingQuantity}</strong> {alert.unit}</span>
-                        <span>• Expiry: <strong>{alert.expiryDate}</strong></span>
-                        {alert.supplier && alert.supplier !== "—" && (
-                          <span>• Supplier: {alert.supplier}</span>
-                        )}
+                      <div className="expiry-alert-row__badges">
+                        <span className="expiry-batch-tag">Batch: {alert.batchNumber}</span>
+                        <span className="expiry-days-badge">{daysText}</span>
+                        {alert.isLowStock && <span className="expiry-low-tag">Low Stock</span>}
                       </div>
                     </div>
 
-                    <div className="expiry-alert-row__status">
-                      <span className={`expiry-severity-pill expiry-severity-pill--${alert.severity}`}>
-                        {isExp ? "Critical / Expired" : "Critical / Near Expiry"}
-                      </span>
-                      <span className="expiry-days-badge">{daysText}</span>
+                    <div className="expiry-alert-row__kv">
+                      <span>Remaining: <strong>{alert.remainingQuantity}</strong> {alert.unit}</span>
+                      <span>Expiry: <strong>{alert.expiryDate}</strong></span>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="expiry-alert-row__extra">
+                        {alert.strength && <span>Strength: <strong>{alert.strength}</strong></span>}
+                        {alert.category && <span>Category: <strong>{alert.category}</strong></span>}
+                        <span>Supplier: <strong>{alert.supplier || "—"}</strong></span>
+                      </div>
+                    )}
+
+                    <div className="expiry-alert-row__actions">
+                      <button
+                        type="button"
+                        className="dsm-act-btn"
+                        onClick={() =>
+                          setExpandedAlertIds((prev) => ({
+                            ...prev,
+                            [alert.batchId]: !prev[alert.batchId]
+                          }))
+                        }
+                      >
+                        {isExpanded ? "Hide Details" : "Details"}
+                      </button>
+                      <button
+                        type="button"
+                        className="dsm-act-btn dsm-act-btn--batch"
+                        onClick={() => navigate(batchDest)}
+                      >
+                        Manage Batch →
+                      </button>
                     </div>
                   </div>
                 );

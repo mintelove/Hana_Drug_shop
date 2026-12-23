@@ -165,6 +165,7 @@ export const ProductsPage = () => {
   const [batchForm, setBatchForm] = useState(defaultBatchForm);
   const [batchFeedback, setBatchFeedback] = useState(null);
   const [deletingBatch, setDeletingBatch] = useState(null);
+  const [expandedBatchIds, setExpandedBatchIds] = useState({});
 
   // Bulk selection & mobile 3-dot menu
   const [selectedIds, setSelectedIds] = useState([]);
@@ -1637,11 +1638,11 @@ export const ProductsPage = () => {
                           </span>
                           <div className="dsm-mobile-row__stock">
                             <span>{product.quantity ?? 0}</span>
-                            <span className={`dsm-status-pill dsm-status-pill--compact dsm-status-pill--${expMeta.tone}`}>
-                              {expMeta.label}
-                            </span>
                             <span className={`dsm-status-pill dsm-status-pill--compact dsm-status-pill--${status.tone}`}>
                               {status.key === "in_stock" ? "In Stock" : status.key === "out_of_stock" ? "Out" : "Low"}
+                            </span>
+                            <span className={`dsm-status-pill dsm-status-pill--compact dsm-status-pill--${expMeta.tone}`}>
+                              {expMeta.label}
                             </span>
                           </div>
                         </div>
@@ -2835,13 +2836,14 @@ export const ProductsPage = () => {
                     </h5>
                     <button
                       type="button"
-                      className="dsm-act-btn"
+                      className="btn btn-secondary"
+                      style={{ padding: "0.32rem 0.75rem", fontSize: "0.78rem", minHeight: "34px" }}
                       onClick={() => {
                         setShowBatchForm(false);
                         setEditingBatch(null);
                       }}
                     >
-                      Cancel
+                      Close
                     </button>
                   </div>
 
@@ -2920,7 +2922,7 @@ export const ProductsPage = () => {
                         onChange={(e) => setBatchForm({ ...batchForm, supplier: e.target.value })}
                       />
                     </div>
-                    <div style={{ gridColumn: "span 2" }}>
+                    <div className="dsm-form-full">
                       <label className="dsm-label" htmlFor="batch-notes-input">Notes</label>
                       <input
                         id="batch-notes-input"
@@ -2931,7 +2933,18 @@ export const ProductsPage = () => {
                     </div>
                   </div>
 
-                  <div className="dsm-modal-actions" style={{ marginTop: "0.75rem" }}>
+                  <div className="dsm-modal-actions" style={{ marginTop: "0.85rem" }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={actionLoading}
+                      onClick={() => {
+                        setShowBatchForm(false);
+                        setEditingBatch(null);
+                      }}
+                    >
+                      Cancel
+                    </button>
                     <button type="submit" id="save-batch-submit-btn" className="btn pos-checkout-btn" disabled={actionLoading}>
                       {actionLoading ? "Saving Batch..." : editingBatch ? "Update Batch" : "Save Batch"}
                     </button>
@@ -2943,8 +2956,6 @@ export const ProductsPage = () => {
               <div className="dsm-batch-filter-row">
                 <input
                   type="text"
-                  className="dsm-search-input"
-                  style={{ border: "1px solid var(--border)", borderRadius: "10px", padding: "0.5rem 0.75rem" }}
                   placeholder="Search batch number or supplier..."
                   value={batchSearch}
                   onChange={(e) => setBatchSearch(e.target.value)}
@@ -3096,53 +3107,109 @@ export const ProductsPage = () => {
                           : b.daysRemaining === 0
                             ? "Expires Today"
                             : `${b.daysRemaining}d left`;
+                      const isExpanded = Boolean(expandedBatchIds[b._id]);
+                      const startEditThisBatch = (focusQty = false) => {
+                        setEditingBatch(b);
+                        setBatchForm({
+                          productId: batchModalProduct._id,
+                          batchNumber: b.batchNumber || "",
+                          quantity: String(b.remainingQuantity ?? 0),
+                          purchasePrice: String(b.purchasePrice ?? ""),
+                          sellingPrice: String(b.sellingPrice ?? ""),
+                          manufacturingDate: b.manufacturingDateFormatted || "",
+                          expiryDate: b.expiryDateFormatted || "",
+                          supplier: b.supplier || "",
+                          notes: b.notes || ""
+                        });
+                        setShowBatchForm(true);
+                        if (focusQty) {
+                          setTimeout(() => {
+                            document.querySelector("#batch-quantity-input")?.focus();
+                          }, 60);
+                        }
+                      };
 
                       return (
                         <div key={b._id} className="dsm-batch-mobile-card">
-                          <div className="row-between" style={{ gap: "0.4rem" }}>
-                            <strong>{b.batchNumber}</strong>
+                          <div className="dsm-batch-mobile-card__top">
+                            <div style={{ minWidth: 0 }}>
+                              <div className="dsm-batch-mobile-card__drug">{batchModalProduct.name}</div>
+                              <div className="dsm-batch-mobile-card__num">
+                                Batch: <strong>{b.batchNumber}</strong>
+                              </div>
+                            </div>
                             <span className={`dsm-status-pill dsm-status-pill--compact dsm-status-pill--${tone}`}>
                               {b.status}
                             </span>
                           </div>
-                          <div className="dsm-batch-mobile-card__meta">
-                            <span>Qty: <strong>{b.remainingQuantity}</strong> / {b.initialQuantity}</span>
-                            <span>Exp: <strong>{b.expiryDateFormatted}</strong> ({daysText})</span>
-                            {isAdmin && <span>Cost: {formatCurrency(b.purchasePrice || 0)}</span>}
-                            {b.supplier && <span>Supplier: {b.supplier}</span>}
+
+                          <div className="dsm-batch-mobile-card__kv">
+                            <div>
+                              <span className="dsm-detail-label">Remaining Qty</span>
+                              <strong>{b.remainingQuantity} / {b.initialQuantity}</strong>
+                            </div>
+                            <div>
+                              <span className="dsm-detail-label">Expiry Date</span>
+                              <strong>{b.expiryDateFormatted}</strong>
+                            </div>
+                            <div>
+                              <span className="dsm-detail-label">Days Remaining</span>
+                              <strong>{daysText}</strong>
+                            </div>
+                            {isAdmin && (
+                              <div>
+                                <span className="dsm-detail-label">Purchase Price</span>
+                                <strong>{formatCurrency(b.purchasePrice || 0)}</strong>
+                              </div>
+                            )}
                           </div>
-                          {isAdmin && (
-                            <div className="dsm-row-actions" style={{ justifyContent: "flex-start" }}>
-                              <button
-                                type="button"
-                                className="dsm-act-btn"
-                                onClick={() => {
-                                  setEditingBatch(b);
-                                  setBatchForm({
-                                    productId: batchModalProduct._id,
-                                    batchNumber: b.batchNumber || "",
-                                    quantity: String(b.remainingQuantity ?? 0),
-                                    purchasePrice: String(b.purchasePrice ?? ""),
-                                    sellingPrice: String(b.sellingPrice ?? ""),
-                                    manufacturingDate: b.manufacturingDateFormatted || "",
-                                    expiryDate: b.expiryDateFormatted || "",
-                                    supplier: b.supplier || "",
-                                    notes: b.notes || ""
-                                  });
-                                  setShowBatchForm(true);
-                                }}
-                              >
-                                Edit Batch
-                              </button>
-                              <button
-                                type="button"
-                                className="dsm-act-btn dsm-act-btn--delete"
-                                onClick={() => setDeletingBatch(b)}
-                              >
-                                Delete
-                              </button>
+
+                          {isExpanded && (
+                            <div className="dsm-batch-mobile-card__extra">
+                              <div><span>Selling Price:</span> <strong>{formatCurrency(b.sellingPrice || batchModalProduct.minSellingPrice || 0)}</strong></div>
+                              <div><span>Supplier:</span> <strong>{b.supplier || "—"}</strong></div>
+                              <div><span>Mfg Date:</span> <strong>{b.manufacturingDateFormatted || "—"}</strong></div>
+                              <div><span>Date Added:</span> <strong>{b.createdAt ? new Date(b.createdAt).toLocaleDateString() : "—"}</strong></div>
+                              {b.notes && <div><span>Notes:</span> <strong>{b.notes}</strong></div>}
                             </div>
                           )}
+
+                          <div className="dsm-batch-mobile-card__actions">
+                            <button
+                              type="button"
+                              className="dsm-act-btn"
+                              onClick={() =>
+                                setExpandedBatchIds((prev) => ({ ...prev, [b._id]: !prev[b._id] }))
+                              }
+                            >
+                              {isExpanded ? "Hide Details" : "View Details"}
+                            </button>
+                            {isAdmin && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="dsm-act-btn"
+                                  onClick={() => startEditThisBatch(false)}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="dsm-act-btn dsm-act-btn--stock"
+                                  onClick={() => startEditThisBatch(true)}
+                                >
+                                  Update Qty
+                                </button>
+                                <button
+                                  type="button"
+                                  className="dsm-act-btn dsm-act-btn--delete"
+                                  onClick={() => setDeletingBatch(b)}
+                                >
+                                  Delete
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
                       );
                     })}
