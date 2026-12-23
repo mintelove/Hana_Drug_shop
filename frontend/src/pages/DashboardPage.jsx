@@ -163,7 +163,8 @@ export const DashboardPage = () => {
     salesmanCanViewProfit,
     salesmanVisibilityDays,
     minAllowedDate,
-    maxAllowedDate
+    maxAllowedDate,
+    expiryAlertDays
   } = useSellingMode();
   const canViewProfit = isAdmin || (isSalesman && salesmanCanViewProfit);
 
@@ -834,6 +835,128 @@ export const DashboardPage = () => {
             ACTION REQUIRED →
           </span>
         </div>
+      )}
+
+      {/* ADMIN-ONLY CRITICAL DRUG EXPIRY NOTIFICATIONS */}
+      {isAdmin && data?.expiryAlertsSummary && (
+        <GlassPanel
+          tier="moderate"
+          className={`expiry-alert-panel ${data.expiryAlertsSummary.totalAlertCount > 0 ? "has-alerts" : ""}`}
+          id="dashboard-expiry-alerts-section"
+        >
+          <div className="expiry-alert-panel__header">
+            <div>
+              <div className="pharmacy-page-header__eyebrow" style={{ marginBottom: "0.2rem" }}>
+                EXPIRY SAFETY MONITOR • {data.expiryAlertsSummary.expiryAlertDays || expiryAlertDays} DAY WINDOW
+              </div>
+              <h3 style={{ margin: 0, fontSize: "1.12rem", fontWeight: 800 }}>
+                Drug Expiry Alerts &amp; Critical Batches
+              </h3>
+              <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.82rem" }}>
+                Real-time FEFO safety monitor for expired batches and batches expiring within {data.expiryAlertsSummary.expiryAlertDays || expiryAlertDays} days.
+              </p>
+            </div>
+
+            <div className="expiry-alert-panel__actions">
+              <div className="expiry-alert-counts">
+                <span className="expiry-count-chip expiry-count-chip--expired">
+                  Expired: <strong>{data.expiryAlertsSummary.expiredCount || 0}</strong>
+                </span>
+                <span className="expiry-count-chip expiry-count-chip--near">
+                  Near Expiry: <strong>{data.expiryAlertsSummary.expiringSoonCount || 0}</strong>
+                </span>
+                {data.expiryAlertsSummary.lowAndExpiringCount > 0 && (
+                  <span className="expiry-count-chip expiry-count-chip--low">
+                    Low Stock + Expiring: <strong>{data.expiryAlertsSummary.lowAndExpiringCount}</strong>
+                  </span>
+                )}
+              </div>
+              <div className="expiry-alert-btn-row">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ padding: "0.42rem 0.85rem", fontSize: "0.82rem" }}
+                  onClick={() => navigate("/settings")}
+                >
+                  Alert Settings
+                </button>
+                <button
+                  type="button"
+                  className="btn pos-checkout-btn"
+                  style={{ padding: "0.42rem 0.85rem", fontSize: "0.82rem" }}
+                  onClick={() => navigate("/products")}
+                >
+                  Manage Batches
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {data.expiryAlertsSummary.alerts && data.expiryAlertsSummary.alerts.length > 0 ? (
+            <div className="expiry-alert-list">
+              {data.expiryAlertsSummary.alerts.map((alert) => {
+                const isExp = alert.severity === "critical_expired";
+                const daysText =
+                  alert.daysRemaining < 0
+                    ? `Expired ${Math.abs(alert.daysRemaining)}d ago`
+                    : alert.daysRemaining === 0
+                      ? "Expires Today"
+                      : `${alert.daysRemaining}d left`;
+
+                return (
+                  <div
+                    key={alert.batchId}
+                    className={`expiry-alert-row expiry-alert-row--${alert.severity}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() =>
+                      navigate(
+                        `/products?openBatches=${encodeURIComponent(alert.productId)}&search=${encodeURIComponent(alert.drugName)}`
+                      )
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        navigate(
+                          `/products?openBatches=${encodeURIComponent(alert.productId)}&search=${encodeURIComponent(alert.drugName)}`
+                        );
+                      }
+                    }}
+                  >
+                    <div className="expiry-alert-row__main">
+                      <div className="expiry-alert-row__title">
+                        <strong>{alert.drugName}</strong>
+                        <span className="expiry-batch-tag">Batch: {alert.batchNumber}</span>
+                        {alert.isLowStock && <span className="expiry-low-tag">Low Stock</span>}
+                      </div>
+                      <div className="expiry-alert-row__meta">
+                        <span>Remaining: <strong>{alert.remainingQuantity}</strong> {alert.unit}</span>
+                        <span>• Expiry: <strong>{alert.expiryDate}</strong></span>
+                        {alert.supplier && alert.supplier !== "—" && (
+                          <span>• Supplier: {alert.supplier}</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="expiry-alert-row__status">
+                      <span className={`expiry-severity-pill expiry-severity-pill--${alert.severity}`}>
+                        {isExp ? "Critical / Expired" : "Critical / Near Expiry"}
+                      </span>
+                      <span className="expiry-days-badge">{daysText}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="expiry-alert-empty">
+              <span className="expiry-severity-pill expiry-severity-pill--normal">Normal</span>
+              <span>
+                All stocked drug batches are healthy outside the {data.expiryAlertsSummary.expiryAlertDays || expiryAlertDays}-day critical expiry window.
+              </span>
+            </div>
+          )}
+        </GlassPanel>
       )}
 
       {/* 10 PREMIUM PHARMACEUTICAL WIDGET CARDS - TWO BALANCED ROWS OF 5 ON DESKTOP */}

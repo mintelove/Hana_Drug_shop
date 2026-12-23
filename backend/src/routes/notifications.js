@@ -28,10 +28,11 @@ router.get("/", protect, authorize("salesman", "admin", "purchaser"), async (req
           $or: [
             { user_id: req.user._id },
             { salesman_id: req.user._id },
-            { role: "admin" }
+            { role: "admin", type: { $nin: ["batch_expired", "batch_expiring_soon"] } }
           ]
         }
       : {
+          type: { $nin: ["batch_expired", "batch_expiring_soon"] },
           $or: [
             { user_id: req.user._id },
             { salesman_id: req.user._id }
@@ -53,6 +54,8 @@ router.get("/", protect, authorize("salesman", "admin", "purchaser"), async (req
           { path: "product_id", select: "name category sku" }
         ]
       })
+      .populate("product_id", "name category strength unit")
+      .populate("batch_id", "batchNumber expiryDate remainingQuantity supplier")
       .sort({ createdAt: -1 })
       .limit(50)
       .lean();
@@ -223,11 +226,12 @@ router.get("/unread-count", protect, authorize("salesman", "admin", "purchaser")
           $or: [
             { user_id: req.user._id },
             { salesman_id: req.user._id },
-            { role: "admin" }
+            { role: "admin", type: { $nin: ["batch_expired", "batch_expiring_soon"] } }
           ],
           isRead: false
         }
       : {
+          type: { $nin: ["batch_expired", "batch_expiring_soon"] },
           $or: [
             { user_id: req.user._id },
             { salesman_id: req.user._id }
@@ -279,11 +283,12 @@ router.patch("/read-all", protect, authorize("salesman", "admin", "purchaser"), 
           $or: [
             { user_id: req.user._id },
             { salesman_id: req.user._id },
-            { role: "admin" }
+            { role: "admin", type: { $nin: ["batch_expired", "batch_expiring_soon"] } }
           ],
           isRead: false
         }
       : {
+          type: { $nin: ["batch_expired", "batch_expiring_soon"] },
           $or: [
             { user_id: req.user._id },
             { salesman_id: req.user._id }

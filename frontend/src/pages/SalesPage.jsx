@@ -285,19 +285,30 @@ export const SalesPage = () => {
     return map;
   }, [categories]);
 
-  // Stocked drugs count per category for category chips
+  const getSellableQty = useCallback((product) => {
+    if (!product) return 0;
+    if (product.batchSummary && typeof product.batchSummary.sellableQuantity === "number") {
+      return Math.max(0, product.batchSummary.sellableQuantity);
+    }
+    return Math.max(0, Number(product.quantity) || 0);
+  }, []);
+
+  // Stocked drugs count per category for category chips (non-expired eligible stock)
   const stockedCategoryCounts = useMemo(() => {
     const counts = {};
     products.forEach((p) => {
-      if ((p.quantity || 0) > 0 && p.category) {
+      if (getSellableQty(p) > 0 && p.category) {
         counts[p.category] = (counts[p.category] || 0) + 1;
       }
     });
     return counts;
-  }, [products]);
+  }, [products, getSellableQty]);
 
-  // Fast searchable catalog (prioritizing stocked drugs, keeping search across name, generic, strength)
-  const stockedProducts = useMemo(() => products.filter((p) => (p.quantity || 0) > 0), [products]);
+  // Fast searchable catalog (prioritizing non-expired stocked drugs, keeping search across name, generic, strength)
+  const stockedProducts = useMemo(
+    () => products.filter((p) => getSellableQty(p) > 0),
+    [products, getSellableQty]
+  );
 
   const filteredCatalog = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
@@ -315,12 +326,24 @@ export const SalesPage = () => {
     const q = productSearch.trim().toLowerCase();
     if (!q) return 0;
     return products.filter((p) => {
-      if ((p.quantity || 0) > 0) return false;
+      if (getSellableQty(p) > 0) return false;
       if (selectedCategory && p.category !== selectedCategory) return false;
       const hay = `${p.name || ""} ${p.genericName || ""} ${p.strength || ""}`.toLowerCase();
       return hay.includes(q);
     }).length;
-  }, [products, productSearch, selectedCategory]);
+  }, [products, productSearch, selectedCategory, getSellableQty]);
+
+  const expiredBlockedSearchMatches = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return 0;
+    return products.filter((p) => {
+      if (getSellableQty(p) > 0) return false;
+      if ((p.batchSummary?.expiredQuantity || 0) <= 0) return false;
+      if (selectedCategory && p.category !== selectedCategory) return false;
+      const hay = `${p.name || ""} ${p.genericName || ""} ${p.strength || ""}`.toLowerCase();
+      return hay.includes(q);
+    }).length;
+  }, [products, productSearch, selectedCategory, getSellableQty]);
 
   // Sync per-user POS display preference when user context resolves
   useEffect(() => {
@@ -406,11 +429,12 @@ export const SalesPage = () => {
   };
 
   const canSelectProduct = (product) => {
-    if ((product.quantity || 0) <= 0) return false;
+    const sellable = getSellableQty(product);
+    if (sellable <= 0) return false;
     const minPrice = Number(product.minSellingPrice) || 0;
     if (isFixedPriceMode && minPrice <= 0) return false;
     const cartEntry = getCartEntry(product._id);
-    if (cartEntry && cartEntry.quantity >= product.quantity) return false;
+    if (cartEntry && cartEntry.quantity >= sellable) return false;
     return true;
   };
 
@@ -472,7 +496,13 @@ export const SalesPage = () => {
 
   const addToCart = (product) => {
     setError("");
-    if ((product.quantity || 0) <= 0) return;
+    const sellable = getSellableQty(product);
+    if (sellable <= 0) {
+      if ((product.batchSummary?.expiredQuantity || 0) > 0) {
+        setError(`Cannot sell "${product.name}": all remaining stock is expired and blocked.`);
+      }
+      return;
+    }
 
     if (isFixedPriceMode && !(Number(product.minSellingPrice) > 0)) {
       setError(
@@ -484,7 +514,7 @@ export const SalesPage = () => {
     setCart((prev) => {
       const existing = prev.find((c) => c.product._id === product._id);
       if (existing) {
-        if (existing.quantity >= product.quantity) return prev;
+        if (existing.quantity >= sellable) return prev;
         return prev.map((c) =>
           c.product._id === product._id ? { ...c, quantity: c.quantity + 1 } : c
         );
@@ -505,7 +535,7 @@ export const SalesPage = () => {
     setCart((prev) =>
       prev.map((item) => {
         if (item.product._id !== productId) return item;
-        const maxStock = Number(item.product.quantity) || 1;
+        const maxStock = getSellableQty(item.product) || 1;
         const clamped = Math.max(1, Math.min(maxStock, Number(nextQty) || 1));
         return { ...item, quantity: clamped };
       })
@@ -575,9 +605,10 @@ export const SalesPage = () => {
     for (const item of cart) {
       const p = item.product;
       const minPrice = Number(p.minSellingPrice) || 0;
+      const sellable = getSellableQty(p);
 
-      if (item.quantity < 1 || item.quantity > p.quantity) {
-        showTransactionError(`Invalid quantity for "${p.name}". Available stock: ${p.quantity}.`);
+      if (item.quantity < 1 || item.quantity > sellable) {
+        showTransactionError(`Invalid quantity for "${p.name}". Eligible non-expired stock: ${sellable}.`);
         return;
       }
 
@@ -1125,7 +1156,9 @@ export const SalesPage = () => {
                           </p>
                           {outOfStockSearchMatches > 0 && (
                             <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.82rem" }}>
-                              {outOfStockSearchMatches} matching item(s) currently have 0 stock in Drug Stock Management.
+                              {expiredBlockedSearchMatches > 0
+                                ? `${expiredBlockedSearchMatches} matching drug(s) have expired stock and are blocked from sale.`
+                                : `${outOfStockSearchMatches} matching item(s) currently have 0 sellable stock in Drug Stock Management.`}
                             </p>
                           )}
                         </div>
@@ -1139,16 +1172,18 @@ export const SalesPage = () => {
                             const cartEntry = getCartEntry(product._id);
                             const minPrice = Number(product.minSellingPrice) || 0;
                             const missingFixedPrice = isFixedPriceMode && minPrice <= 0;
-                            const isLow = product.quantity <= (product.lowStockThreshold || 5);
-                            const atMaxCart = Boolean(cartEntry && cartEntry.quantity >= product.quantity);
-                            const disabled = missingFixedPrice || atMaxCart || (product.quantity || 0) <= 0;
+                            const sellableQty = getSellableQty(product);
+                            const isLow = sellableQty <= (product.lowStockThreshold || 5);
+                            const atMaxCart = Boolean(cartEntry && cartEntry.quantity >= sellableQty);
+                            const disabled = missingFixedPrice || atMaxCart || sellableQty <= 0;
                             const displayDrugLabel = getDisplayDrugLabel(product);
                             const isHighlighted = index === highlightedIdx;
 
                             const subtitleParts = [
                               product.genericName,
                               product.dosageForm,
-                              product.category
+                              product.category,
+                              product.batchSummary?.earliestExpiryDate ? `Exp ${product.batchSummary.earliestExpiryDate}` : null
                             ].filter(Boolean);
 
                             return (
@@ -1173,7 +1208,7 @@ export const SalesPage = () => {
 
                                 <div className="pos-dropdown-option__right">
                                   <span className={`pos-dropdown-option__stock ${isLow ? "is-low" : "is-ok"}`}>
-                                    {product.quantity} in stock
+                                    {sellableQty} in stock
                                   </span>
                                   <span className="pos-dropdown-option__price">
                                     {missingFixedPrice ? (
@@ -1283,7 +1318,9 @@ export const SalesPage = () => {
                 </p>
                 {outOfStockSearchMatches > 0 && (
                   <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.84rem" }}>
-                    {outOfStockSearchMatches} matching item(s) currently have 0 stock in Drug Stock Management.
+                    {expiredBlockedSearchMatches > 0
+                      ? `${expiredBlockedSearchMatches} matching drug(s) currently have expired stock blocked from POS checkout.`
+                      : `${outOfStockSearchMatches} matching item(s) currently have 0 sellable stock in Drug Stock Management.`}
                   </p>
                 )}
               </div>
@@ -1301,8 +1338,9 @@ export const SalesPage = () => {
                     const cartEntry = getCartEntry(product._id);
                     const minPrice = Number(product.minSellingPrice) || 0;
                     const missingFixedPrice = isFixedPriceMode && minPrice <= 0;
-                    const isLow = product.quantity <= (product.lowStockThreshold || 5);
-                    const atMaxCart = cartEntry && cartEntry.quantity >= product.quantity;
+                    const sellableQty = getSellableQty(product);
+                    const isLow = sellableQty <= (product.lowStockThreshold || 5);
+                    const atMaxCart = cartEntry && cartEntry.quantity >= sellableQty;
                     const displayDrugLabel = getDisplayDrugLabel(product);
 
                     return (
@@ -1314,14 +1352,15 @@ export const SalesPage = () => {
                           <span className="pos-drug-row__title">{displayDrugLabel}</span>
                           <span className="pos-drug-row__mobile-meta">
                             <span className={`pos-row-stock-text ${isLow ? "is-low" : "is-ok"}`}>
-                              {product.quantity} left
+                              {sellableQty} left
                             </span>
                             {product.dosageForm ? ` • ${product.dosageForm}` : ""}
+                            {product.batchSummary?.earliestExpiryDate ? ` • Exp ${product.batchSummary.earliestExpiryDate}` : ""}
                           </span>
                         </div>
 
                         <div className={`pos-drug-row__stock pos-col-num ${isLow ? "is-low" : "is-ok"}`}>
-                          {product.quantity}
+                          {sellableQty}
                         </div>
 
                         <div className="pos-drug-row__price pos-col-num">
@@ -1434,7 +1473,7 @@ export const SalesPage = () => {
                         <div>
                           <strong className="pos-cart-item__name">{p.name}</strong>
                           <span className="muted" style={{ fontSize: "0.74rem", display: "block" }}>
-                            {[p.strength, p.dosageForm].filter(Boolean).join(" • ") || p.category} • Stock: {p.quantity}
+                            {[p.strength, p.dosageForm].filter(Boolean).join(" • ") || p.category} • Valid Stock: {getSellableQty(p)}
                           </span>
                         </div>
                         <button
@@ -1463,7 +1502,7 @@ export const SalesPage = () => {
                           <input
                             type="number"
                             min={1}
-                            max={p.quantity}
+                            max={getSellableQty(p)}
                             className="pos-qty-input"
                             value={item.quantity}
                             onChange={(e) => updateCartQuantity(p._id, e.target.value)}
@@ -1472,7 +1511,7 @@ export const SalesPage = () => {
                           <button
                             type="button"
                             className="pos-qty-btn"
-                            disabled={item.quantity >= p.quantity}
+                            disabled={item.quantity >= getSellableQty(p)}
                             onClick={() => updateCartQuantity(p._id, item.quantity + 1)}
                             aria-label={`Increase quantity for ${p.name}`}
                           >

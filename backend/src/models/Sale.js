@@ -23,7 +23,18 @@ const saleSchema = new mongoose.Schema(
     returnedBy: { type: String, default: "" },
     vatApplied: { type: Boolean, default: false },
     vat_amount: { type: Number, default: 0, min: 0 },
-    sellingPriceMode: { type: String, enum: ["manual", "fixed"], default: "manual" }
+    sellingPriceMode: { type: String, enum: ["manual", "fixed"], default: "manual" },
+    batchAllocations: {
+      type: [
+        {
+          batch_id: { type: mongoose.Schema.Types.ObjectId, ref: "DrugBatch" },
+          batchNumber: { type: String, default: "" },
+          expiryDate: { type: Date },
+          quantity: { type: Number, min: 1 }
+        }
+      ],
+      default: []
+    }
   },
   { timestamps: true }
 );

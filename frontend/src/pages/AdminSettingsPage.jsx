@@ -61,7 +61,10 @@ export const AdminSettingsPage = () => {
     salesmanCanViewProfit,
     salesmanVisibilityDays,
     visibilityUpdatedAt,
-    saveSalesmanVisibility
+    saveSalesmanVisibility,
+    expiryAlertDays,
+    expirySettingsUpdatedAt,
+    saveExpiryAlertSettings
   } = useSellingMode();
 
   // Selling price mode configuration state
@@ -78,6 +81,14 @@ export const AdminSettingsPage = () => {
   const [savingVisibility, setSavingVisibility] = useState(false);
   const [visibilityFeedback, setVisibilityFeedback] = useState(null);
 
+  const PRESET_EXPIRY_DAYS = [7, 15, 30, 45, 60, 90];
+  const [expiryChoice, setExpiryChoice] = useState(() =>
+    PRESET_EXPIRY_DAYS.includes(expiryAlertDays) ? String(expiryAlertDays) : "custom"
+  );
+  const [customExpiryDays, setCustomExpiryDays] = useState(String(expiryAlertDays || 60));
+  const [savingExpiry, setSavingExpiry] = useState(false);
+  const [expiryFeedback, setExpiryFeedback] = useState(null);
+
   useEffect(() => {
     setSelectedMode(sellingPriceMode);
   }, [sellingPriceMode]);
@@ -89,6 +100,41 @@ export const AdminSettingsPage = () => {
     );
     setCustomDaysInput(String(salesmanVisibilityDays || 30));
   }, [salesmanCanViewProfit, salesmanVisibilityDays]);
+
+  useEffect(() => {
+    setExpiryChoice(
+      PRESET_EXPIRY_DAYS.includes(expiryAlertDays) ? String(expiryAlertDays) : "custom"
+    );
+    setCustomExpiryDays(String(expiryAlertDays || 60));
+  }, [expiryAlertDays]);
+
+  const handleSaveExpirySettings = async () => {
+    const resolvedDays =
+      expiryChoice === "custom" ? Number.parseInt(customExpiryDays, 10) : Number.parseInt(expiryChoice, 10);
+    if (!Number.isInteger(resolvedDays) || resolvedDays < 1 || resolvedDays > 3650) {
+      setExpiryFeedback({
+        type: "error",
+        text: "Enter a valid number of days between 1 and 3650."
+      });
+      return;
+    }
+    setSavingExpiry(true);
+    setExpiryFeedback(null);
+    try {
+      const res = await saveExpiryAlertSettings(resolvedDays);
+      setExpiryFeedback({
+        type: "success",
+        text: res?.message || `Expiry notification window saved: ${resolvedDays} day(s) before expiry.`
+      });
+    } catch (err) {
+      setExpiryFeedback({
+        type: "error",
+        text: err.response?.data?.message || "Failed to save expiry notification settings."
+      });
+    } finally {
+      setSavingExpiry(false);
+    }
+  };
 
   const handleSaveVisibility = async () => {
     const resolvedDays = periodChoice === "custom" ? Number.parseInt(customDaysInput, 10) : Number.parseInt(periodChoice, 10);
@@ -873,6 +919,130 @@ export const AdminSettingsPage = () => {
               role="status"
             >
               {visibilityFeedback.text}
+            </div>
+          )}
+        </div>
+      </GlassPanel>
+
+      {/* =========================================================
+          DRUG EXPIRY NOTIFICATION SETTINGS (Admin Only)
+          ========================================================= */}
+      <GlassPanel tier="moderate" className="selling-config-section" id="expiry-notification-section">
+        <div className="selling-config-header">
+          <div>
+            <div className="pharmacy-page-header__eyebrow" style={{ marginBottom: "0.25rem" }}>
+              INVENTORY SAFETY &amp; ALERTS
+            </div>
+            <h3 style={{ margin: 0, fontSize: "1.2rem", fontWeight: 800 }}>
+              Drug Expiry Notification Settings
+            </h3>
+            <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.86rem" }}>
+              Configure how many calendar days prior to expiration critical alerts are triggered on the Admin Dashboard and Notification Center.
+            </p>
+          </div>
+
+          <div className="selling-active-status">
+            <span className="selling-active-status__label">Active Alert Window</span>
+            <span className="selling-mode-pill selling-mode-pill--fixed">
+              <span className="selling-mode-pill__dot" />
+              {expiryAlertDays} Days Before Expiry
+            </span>
+            {expirySettingsUpdatedAt && (
+              <span className="muted" style={{ fontSize: "0.72rem" }}>
+                Updated {new Date(expirySettingsUpdatedAt).toLocaleString()}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))",
+            gap: "0.85rem",
+            alignItems: "end",
+            marginTop: "0.5rem"
+          }}
+        >
+          <div className="stack" style={{ gap: "0.35rem" }}>
+            <label htmlFor="expiry-alert-period" style={{ fontSize: "0.86rem", fontWeight: 700 }}>
+              Critical Expiry Alert Lead Time
+            </label>
+            <select
+              id="expiry-alert-period"
+              value={expiryChoice}
+              onChange={(e) => {
+                const val = e.target.value;
+                setExpiryChoice(val);
+                if (val !== "custom") {
+                  setCustomExpiryDays(val);
+                }
+                setExpiryFeedback(null);
+              }}
+              style={{ minHeight: "44px", padding: "0.55rem 0.75rem", borderRadius: "10px" }}
+            >
+              <option value="7">7 Days Before Expiry</option>
+              <option value="15">15 Days Before Expiry</option>
+              <option value="30">30 Days Before Expiry (1 Month)</option>
+              <option value="45">45 Days Before Expiry</option>
+              <option value="60">60 Days Before Expiry (2 Months - Default)</option>
+              <option value="90">90 Days Before Expiry (3 Months)</option>
+              <option value="custom">Custom Number of Days</option>
+            </select>
+          </div>
+
+          {expiryChoice === "custom" && (
+            <div className="stack" style={{ gap: "0.35rem" }}>
+              <label htmlFor="expiry-custom-days" style={{ fontSize: "0.86rem", fontWeight: 700 }}>
+                Custom Lead Time (1–3650 Days)
+              </label>
+              <input
+                id="expiry-custom-days"
+                type="number"
+                min={1}
+                max={3650}
+                value={customExpiryDays}
+                onChange={(e) => {
+                  setCustomExpiryDays(e.target.value);
+                  setExpiryFeedback(null);
+                }}
+                placeholder="Enter days e.g. 21"
+                style={{ minHeight: "44px", padding: "0.55rem 0.75rem", borderRadius: "10px" }}
+              />
+            </div>
+          )}
+        </div>
+
+        <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
+          Calculated using exact calendar day differences against each batch&apos;s expiry date. Expired medicines remain blocked from POS checkout regardless of this alert window.
+        </p>
+
+        <div className="selling-config-actions">
+          <button
+            type="button"
+            id="save-expiry-settings-btn"
+            className="btn pos-checkout-btn"
+            disabled={savingExpiry}
+            onClick={handleSaveExpirySettings}
+          >
+            {savingExpiry ? "Saving Expiry Window..." : "Save Expiry Alert Settings"}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => navigate("/products")}
+          >
+            Manage Drug Batches →
+          </button>
+
+          {expiryFeedback && (
+            <div
+              className={`fpm-feedback ${expiryFeedback.type === "error" ? "fpm-feedback--error" : "fpm-feedback--success"}`}
+              style={{ margin: 0, flex: 1 }}
+              role="status"
+            >
+              {expiryFeedback.text}
             </div>
           )}
         </div>

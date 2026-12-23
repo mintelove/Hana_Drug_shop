@@ -84,7 +84,21 @@ export function getNotificationDestination(notification, currentUserRole, option
     };
   }
 
-  // 2. Stock / Low Stock / Critical Stock / Product notifications
+  // 2. Batch Expiry & Expired Batch notifications (Admin / Dev only)
+  if (type.includes("batch_expir") || type.includes("expiry") || notification.batch_id) {
+    const searchTarget = productName || productId || "";
+    const params = new URLSearchParams();
+    if (searchTarget) params.set("search", searchTarget);
+    if (productId) params.set("openBatches", String(productId));
+    const qs = params.toString();
+    return {
+      path: "/products",
+      search: qs ? `?${qs}` : "",
+      state: { productId, search: searchTarget, openBatches: productId || null }
+    };
+  }
+
+  // 3. Stock / Low Stock / Critical Stock / Product notifications
   if (
     type.includes("stock") ||
     type.includes("product") ||

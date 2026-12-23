@@ -27,10 +27,13 @@ const SellingModeContext = createContext({
   minAllowedDate: defaultWindow.minAllowedDate,
   maxAllowedDate: defaultWindow.maxAllowedDate,
   visibilityUpdatedAt: null,
+  expiryAlertDays: 60,
+  expirySettingsUpdatedAt: null,
   refreshSellingMode: async () => "manual",
   refreshSalesmanVisibility: async () => ({ salesmanCanViewProfit: false, salesmanVisibilityDays: 30 }),
   saveSellingPriceMode: async () => {},
-  saveSalesmanVisibility: async () => {}
+  saveSalesmanVisibility: async () => {},
+  saveExpiryAlertSettings: async () => {}
 });
 
 export const SellingModeProvider = ({ children }) => {
@@ -44,6 +47,8 @@ export const SellingModeProvider = ({ children }) => {
   const [minAllowedDate, setMinAllowedDate] = useState(defaultWindow.minAllowedDate);
   const [maxAllowedDate, setMaxAllowedDate] = useState(defaultWindow.maxAllowedDate);
   const [visibilityUpdatedAt, setVisibilityUpdatedAt] = useState(null);
+  const [expiryAlertDays, setExpiryAlertDays] = useState(60);
+  const [expirySettingsUpdatedAt, setExpirySettingsUpdatedAt] = useState(null);
 
   const applyVisibilityPayload = useCallback((payload) => {
     const canView = Boolean(payload?.salesmanCanViewProfit);
@@ -79,6 +84,10 @@ export const SellingModeProvider = ({ children }) => {
       if (typeof res.data?.salesmanCanViewProfit === "boolean" || res.data?.salesmanVisibilityDays) {
         applyVisibilityPayload(res.data);
       }
+      if (res.data?.expiryAlertDays) {
+        setExpiryAlertDays(Math.min(3650, Math.max(1, Number(res.data.expiryAlertDays) || 60)));
+        if (res.data?.updatedAt) setExpirySettingsUpdatedAt(res.data.updatedAt);
+      }
       return mode;
     } catch {
       return "manual";
@@ -109,6 +118,9 @@ export const SellingModeProvider = ({ children }) => {
       setModeUpdatedAt(new Date().toISOString());
     } else if (payload?.type === "salesman-visibility-updated") {
       applyVisibilityPayload({ ...payload, updatedAt: new Date().toISOString() });
+    } else if (payload?.type === "expiry-settings-updated" && payload?.expiryAlertDays) {
+      setExpiryAlertDays(Math.min(3650, Math.max(1, Number(payload.expiryAlertDays) || 60)));
+      setExpirySettingsUpdatedAt(new Date().toISOString());
     }
   });
 
@@ -134,6 +146,16 @@ export const SellingModeProvider = ({ children }) => {
     [applyVisibilityPayload]
   );
 
+  const saveExpiryAlertSettings = useCallback(async (nextDays) => {
+    const res = await api.put("/settings/expiry-alerts", {
+      expiryAlertDays: Number(nextDays)
+    });
+    const days = Math.min(3650, Math.max(1, Number(res.data?.expiryAlertDays) || Number(nextDays) || 60));
+    setExpiryAlertDays(days);
+    setExpirySettingsUpdatedAt(res.data?.updatedAt || new Date().toISOString());
+    return res.data;
+  }, []);
+
   const value = useMemo(
     () => ({
       sellingPriceMode,
@@ -144,10 +166,13 @@ export const SellingModeProvider = ({ children }) => {
       minAllowedDate,
       maxAllowedDate,
       visibilityUpdatedAt,
+      expiryAlertDays,
+      expirySettingsUpdatedAt,
       refreshSellingMode,
       refreshSalesmanVisibility,
       saveSellingPriceMode,
-      saveSalesmanVisibility
+      saveSalesmanVisibility,
+      saveExpiryAlertSettings
     }),
     [
       sellingPriceMode,
@@ -158,10 +183,13 @@ export const SellingModeProvider = ({ children }) => {
       minAllowedDate,
       maxAllowedDate,
       visibilityUpdatedAt,
+      expiryAlertDays,
+      expirySettingsUpdatedAt,
       refreshSellingMode,
       refreshSalesmanVisibility,
       saveSellingPriceMode,
-      saveSalesmanVisibility
+      saveSalesmanVisibility,
+      saveExpiryAlertSettings
     ]
   );
 

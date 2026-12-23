@@ -34,8 +34,37 @@ const defaultDrugForm = {
   minSellingPrice: "",
   quantity: "",
   category: "",
-  lowStockThreshold: 5
+  lowStockThreshold: 5,
+  batchNumber: "",
+  expiryDate: "",
+  manufacturingDate: "",
+  supplier: ""
 };
+
+const defaultBatchForm = {
+  productId: "",
+  batchNumber: "",
+  quantity: "",
+  purchasePrice: "",
+  sellingPrice: "",
+  manufacturingDate: "",
+  expiryDate: "",
+  supplier: "",
+  notes: ""
+};
+
+function getExpiryBadgeMeta(expiryStatus) {
+  switch (expiryStatus) {
+    case "expired":
+      return { label: "Expired", tone: "danger" };
+    case "expiring_soon":
+      return { label: "Expiring Soon", tone: "warning" };
+    case "depleted":
+      return { label: "Depleted", tone: "muted" };
+    default:
+      return { label: "Active", tone: "healthy" };
+  }
+}
 
 const defaultCategoryForm = {
   name: "",
@@ -120,9 +149,22 @@ export const ProductsPage = () => {
   );
   const [selectedCategory, setSelectedCategory] = useState(() => searchParams.get("category") || "");
   const [stockFilter, setStockFilter] = useState(() => searchParams.get("stock") || "all"); // all | in_stock | low_stock | low_all | critical | out_of_stock
+  const [expiryFilter, setExpiryFilter] = useState(() => searchParams.get("expiry") || "all"); // all | expiring_soon | expired | normal | depleted
   const [sortBy, setSortBy] = useState("name_asc");
   const [pageSize, setPageSize] = useState(25);
   const [currentPage, setCurrentPage] = useState(1);
+
+  // Batch Management Modal state
+  const [batchModalProduct, setBatchModalProduct] = useState(null);
+  const [batchList, setBatchList] = useState([]);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [batchSearch, setBatchSearch] = useState("");
+  const [batchStatusFilter, setBatchStatusFilter] = useState("all");
+  const [showBatchForm, setShowBatchForm] = useState(false);
+  const [editingBatch, setEditingBatch] = useState(null);
+  const [batchForm, setBatchForm] = useState(defaultBatchForm);
+  const [batchFeedback, setBatchFeedback] = useState(null);
+  const [deletingBatch, setDeletingBatch] = useState(null);
 
   // Bulk selection & mobile 3-dot menu
   const [selectedIds, setSelectedIds] = useState([]);
@@ -163,11 +205,42 @@ export const ProductsPage = () => {
   const isAdmin = isAdminOrDev(user?.role);
   const canManageProducts = isAdmin;
 
+  const openBatchesForProduct = useCallback(async (product, startWithAddForm = false) => {
+    if (!product?._id) return;
+    setBatchModalProduct(product);
+    setBatchSearch("");
+    setBatchStatusFilter("all");
+    setEditingBatch(null);
+    setBatchFeedback(null);
+    setDeletingBatch(null);
+    setShowBatchForm(startWithAddForm);
+    setBatchForm({
+      ...defaultBatchForm,
+      productId: product._id,
+      purchasePrice: product.purchasedPrice ?? "",
+      sellingPrice: product.minSellingPrice ?? ""
+    });
+    setBatchLoading(true);
+    try {
+      const res = await api.get(`/batches/product/${product._id}`);
+      setBatchList(res.data?.batches || []);
+      if (res.data?.product) {
+        setBatchModalProduct((prev) => (prev ? { ...prev, ...res.data.product } : res.data.product));
+      }
+    } catch (err) {
+      setBatchFeedback({ type: "error", text: err.response?.data?.message || "Failed to load drug batches." });
+      setBatchList([]);
+    } finally {
+      setBatchLoading(false);
+    }
+  }, []);
+
   // Sync incoming search query, stock/category drill-down filters, or notification state
   useEffect(() => {
     const q = searchParams.get("search") || location.state?.search || location.state?.productName || location.state?.productId;
     const stockParam = searchParams.get("stock");
     const catParam = searchParams.get("category");
+    const expParam = searchParams.get("expiry");
 
     if (q) {
       setSearch(q);
@@ -187,12 +260,30 @@ export const ProductsPage = () => {
       setCurrentPage(1);
       setActiveTab("inventory");
     }
+    if (expParam) {
+      setExpiryFilter(expParam);
+      setCurrentPage(1);
+      setActiveTab("inventory");
+    }
     if (catParam !== null) {
       setSelectedCategory(catParam);
       setCurrentPage(1);
       setActiveTab("inventory");
     }
   }, [searchParams, location.state]);
+
+  // Open Batch Management automatically when arriving via Dashboard Alert or Notification Center (?openBatches=<id>)
+  useEffect(() => {
+    const openId = searchParams.get("openBatches") || location.state?.openBatches;
+    if (!openId || products.length === 0) return;
+    const match = products.find((p) => String(p._id) === String(openId));
+    if (match) {
+      openBatchesForProduct(match, false);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("openBatches");
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [products, searchParams, location.state, openBatchesForProduct, setSearchParams]);
 
   const showSuccess = (text) => {
     setErrorBanner("");
@@ -331,6 +422,14 @@ export const ProductsPage = () => {
       if (stockFilter === "critical" && (Number(p.quantity) || 0) > 1) return false;
       if (stockFilter === "out_of_stock" && status.key !== "out_of_stock") return false;
 
+      if (expiryFilter !== "all") {
+        const expSt = p.batchSummary?.expiryStatus || "normal";
+        if (expiryFilter === "expired" && !(p.batchSummary?.expiredBatchCount > 0 || expSt === "expired")) return false;
+        if (expiryFilter === "expiring_soon" && expSt !== "expiring_soon") return false;
+        if (expiryFilter === "normal" && expSt !== "normal") return false;
+        if (expiryFilter === "depleted" && expSt !== "depleted") return false;
+      }
+
       return true;
     });
 
@@ -348,19 +447,24 @@ export const ProductsPage = () => {
           return (Number(a.minSellingPrice) || 0) - (Number(b.minSellingPrice) || 0);
         case "price_desc":
           return (Number(b.minSellingPrice) || 0) - (Number(a.minSellingPrice) || 0);
+        case "expiry_asc": {
+          const da = a.batchSummary?.earliestExpiryDate || "9999-12-31";
+          const db = b.batchSummary?.earliestExpiryDate || "9999-12-31";
+          return da.localeCompare(db) || (a.name || "").localeCompare(b.name || "");
+        }
         case "name_asc":
         default:
           return (a.name || "").localeCompare(b.name || "");
       }
     });
-  }, [products, selectedCategory, search, stockFilter, sortBy]);
+  }, [products, selectedCategory, search, stockFilter, expiryFilter, sortBy]);
 
   // Reset pagination to page 1 when search, filters, sort, or page size change
   useEffect(() => {
     setCurrentPage(1);
     setSelectedIds([]);
     setOpenMenuId(null);
-  }, [search, selectedCategory, stockFilter, sortBy, pageSize]);
+  }, [search, selectedCategory, stockFilter, expiryFilter, sortBy, pageSize]);
 
   // Close mobile three-dot menu on outside click
   useEffect(() => {
@@ -422,6 +526,96 @@ export const ProductsPage = () => {
     setStockModalProduct(product);
     setStockUpdateMode("add");
     setStockAmount("");
+  };
+
+  const handleSaveBatch = async (e) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    setBatchFeedback(null);
+
+    const targetProductId = editingBatch ? batchModalProduct?._id : batchForm.productId;
+    if (!targetProductId) {
+      setBatchFeedback({ type: "error", text: "Please select a drug." });
+      return;
+    }
+    if (!batchForm.batchNumber.trim()) {
+      setBatchFeedback({ type: "error", text: "Batch number is required." });
+      return;
+    }
+    if (!batchForm.expiryDate) {
+      setBatchFeedback({ type: "error", text: "Expiry date is required." });
+      return;
+    }
+    const qtyVal = Number(batchForm.quantity);
+    if (!Number.isFinite(qtyVal) || (!editingBatch && qtyVal < 1) || qtyVal < 0) {
+      setBatchFeedback({
+        type: "error",
+        text: editingBatch ? "Remaining quantity must be >= 0." : "Batch quantity must be at least 1."
+      });
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      const payload = {
+        productId: targetProductId,
+        batchNumber: batchForm.batchNumber.trim(),
+        quantity: Math.floor(qtyVal),
+        remainingQuantity: Math.floor(qtyVal),
+        purchasePrice: batchForm.purchasePrice === "" ? undefined : Number(batchForm.purchasePrice),
+        sellingPrice: batchForm.sellingPrice === "" ? undefined : Number(batchForm.sellingPrice),
+        manufacturingDate: batchForm.manufacturingDate || undefined,
+        expiryDate: batchForm.expiryDate,
+        supplier: batchForm.supplier.trim(),
+        notes: batchForm.notes.trim()
+      };
+
+      if (editingBatch) {
+        const res = await api.put(`/batches/${editingBatch._id}`, payload);
+        setBatchFeedback({ type: "success", text: res.data?.message || "Batch updated." });
+      } else {
+        const res = await api.post("/batches", payload);
+        setBatchFeedback({ type: "success", text: res.data?.message || "Batch added." });
+      }
+
+      await fetchProducts(false);
+      const targetProdObj = products.find((p) => p._id === targetProductId) || batchModalProduct;
+      if (targetProdObj) {
+        const batchRes = await api.get(`/batches/product/${targetProductId}`);
+        setBatchList(batchRes.data?.batches || []);
+        setBatchModalProduct(batchRes.data?.product || targetProdObj);
+      }
+      setEditingBatch(null);
+      setShowBatchForm(false);
+    } catch (err) {
+      setBatchFeedback({
+        type: "error",
+        text: err.response?.data?.message || "Failed to save batch."
+      });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDeleteBatch = async (batch) => {
+    if (!isAdmin || !batch?._id) return;
+    setActionLoading(true);
+    setBatchFeedback(null);
+    try {
+      await api.delete(`/batches/${batch._id}`);
+      setDeletingBatch(null);
+      setBatchFeedback({ type: "success", text: `Batch ${batch.batchNumber} removed.` });
+      await fetchProducts(false);
+      if (batchModalProduct?._id) {
+        const batchRes = await api.get(`/batches/product/${batchModalProduct._id}`);
+        setBatchList(batchRes.data?.batches || []);
+        setBatchModalProduct(batchRes.data?.product || batchModalProduct);
+      }
+    } catch (err) {
+      setBatchFeedback({ type: "error", text: err.response?.data?.message || "Failed to delete batch." });
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const onSaveStockUpdate = async (e) => {
@@ -511,6 +705,10 @@ export const ProductsPage = () => {
       lowStockThreshold: Number(form.lowStockThreshold) || 5,
       category: form.category
     };
+    if (form.batchNumber.trim()) payload.batchNumber = form.batchNumber.trim();
+    if (form.expiryDate) payload.expiryDate = form.expiryDate;
+    if (form.manufacturingDate) payload.manufacturingDate = form.manufacturingDate;
+    if (form.supplier.trim()) payload.supplier = form.supplier.trim();
 
     setActionLoading(true);
     try {
@@ -777,21 +975,33 @@ export const ProductsPage = () => {
             </a>
 
             {canManageProducts && (
-              <button
-                type="button"
-                className="btn pos-checkout-btn dsm-btn"
-                onClick={() => {
-                  if (activeTab === "categories") {
-                    setCatForm(defaultCategoryForm);
-                    setShowAddCategoryModal(true);
-                  } else {
-                    setForm({ ...defaultDrugForm, category: selectedCategory || categories[0]?.name || "" });
-                    setShowAddModal(true);
-                  }
-                }}
-              >
-                {activeTab === "categories" ? "+ Add Category" : `+ ${t("common.addProduct") || "Add Drug"}`}
-              </button>
+              <>
+                {activeTab === "inventory" && products.length > 0 && (
+                  <button
+                    type="button"
+                    id="open-batch-management-btn"
+                    className="btn btn-secondary dsm-btn"
+                    onClick={() => openBatchesForProduct(products[0], true)}
+                  >
+                    + Add Drug Batch
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn pos-checkout-btn dsm-btn"
+                  onClick={() => {
+                    if (activeTab === "categories") {
+                      setCatForm(defaultCategoryForm);
+                      setShowAddCategoryModal(true);
+                    } else {
+                      setForm({ ...defaultDrugForm, category: selectedCategory || categories[0]?.name || "" });
+                      setShowAddModal(true);
+                    }
+                  }}
+                >
+                  {activeTab === "categories" ? "+ Add Category" : `+ ${t("common.addProduct") || "Add Drug"}`}
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -964,12 +1174,26 @@ export const ProductsPage = () => {
 
             <select
               className="dsm-filter-select"
+              value={expiryFilter}
+              onChange={(e) => setExpiryFilter(e.target.value)}
+              aria-label="Filter by expiry status"
+            >
+              <option value="all">All Expiry Statuses</option>
+              <option value="expiring_soon">Expiring Soon</option>
+              <option value="expired">Expired Stock</option>
+              <option value="normal">Active (Normal)</option>
+              <option value="depleted">Depleted</option>
+            </select>
+
+            <select
+              className="dsm-filter-select"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
               aria-label="Sort drugs"
             >
               <option value="name_asc">Sort: Name (A–Z)</option>
               <option value="name_desc">Sort: Name (Z–A)</option>
+              <option value="expiry_asc">Sort: Earliest Expiry</option>
               <option value="category">Sort: Category</option>
               <option value="stock_desc">Sort: Highest Stock</option>
               <option value="stock_asc">Sort: Lowest Stock</option>
@@ -1006,7 +1230,7 @@ export const ProductsPage = () => {
               title="Stock Filters & Actions"
               panelId="stock-mobile-filters-panel"
               activeBadge={
-                selectedCategory || stockFilter !== "all" || sortBy !== "name_asc"
+                selectedCategory || stockFilter !== "all" || expiryFilter !== "all" || sortBy !== "name_asc"
                   ? "Active"
                   : ""
               }
@@ -1050,6 +1274,24 @@ export const ProductsPage = () => {
               </div>
 
               <div className="mef-field-group">
+                <label htmlFor="stock-mobile-expiry-select" className="mef-label">
+                  Expiry Status
+                </label>
+                <select
+                  id="stock-mobile-expiry-select"
+                  className="mef-select"
+                  value={expiryFilter}
+                  onChange={(e) => setExpiryFilter(e.target.value)}
+                >
+                  <option value="all">All Expiry Statuses</option>
+                  <option value="expiring_soon">Expiring Soon</option>
+                  <option value="expired">Expired Stock</option>
+                  <option value="normal">Active (Normal)</option>
+                  <option value="depleted">Depleted</option>
+                </select>
+              </div>
+
+              <div className="mef-field-group">
                 <label htmlFor="stock-mobile-sort-select" className="mef-label">
                   Sort Drugs
                 </label>
@@ -1061,6 +1303,7 @@ export const ProductsPage = () => {
                 >
                   <option value="name_asc">Sort: Name (A–Z)</option>
                   <option value="name_desc">Sort: Name (Z–A)</option>
+                  <option value="expiry_asc">Sort: Earliest Expiry</option>
                   <option value="category">Sort: Category</option>
                   <option value="stock_desc">Sort: Highest Stock</option>
                   <option value="stock_asc">Sort: Lowest Stock</option>
@@ -1076,6 +1319,7 @@ export const ProductsPage = () => {
                   onClick={() => {
                     setSelectedCategory("");
                     setStockFilter("all");
+                    setExpiryFilter("all");
                     setSortBy("name_asc");
                   }}
                 >
@@ -1194,7 +1438,10 @@ export const ProductsPage = () => {
                     <th className="dsm-num-col">
                       {sellingPriceMode === "fixed" ? "Min / Fixed Price" : "Minimum Selling Price"}
                     </th>
-                    <th className="dsm-num-col">Available Stock</th>
+                    <th className="dsm-num-col">Batches</th>
+                    <th className="dsm-num-col">Total Stock</th>
+                    <th>Earliest Expiry</th>
+                    <th>Expiry Status</th>
                     <th>Stock Status</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
@@ -1202,13 +1449,15 @@ export const ProductsPage = () => {
                 <tbody>
                   {paginatedProducts.length === 0 ? (
                     <tr>
-                      <td colSpan={isAdmin ? 9 : 7} className="no-results" style={{ padding: "2.4rem 1rem" }}>
+                      <td colSpan={isAdmin ? 12 : 10} className="no-results" style={{ padding: "2.4rem 1rem" }}>
                         No drugs match your current search or filter criteria.
                       </td>
                     </tr>
                   ) : (
                     paginatedProducts.map((product) => {
                       const status = getStockStatus(product);
+                      const bs = product.batchSummary || {};
+                      const expMeta = getExpiryBadgeMeta(bs.expiryStatus);
                       const isChecked = selectedIds.includes(product._id);
                       const metaParts = [product.genericName, product.strength].filter(Boolean);
 
@@ -1260,8 +1509,35 @@ export const ProductsPage = () => {
                             )}
                           </td>
                           <td className="dsm-num-col">
+                            <span className="dsm-batch-count-chip">{bs.batchCount ?? 0}</span>
+                          </td>
+                          <td className="dsm-num-col">
                             <strong className="dsm-qty-val">{product.quantity ?? 0}</strong>
                             {product.unit && <span className="dsm-qty-unit"> {product.unit}</span>}
+                            {bs.expiredQuantity > 0 && (
+                              <div className="dsm-expired-split-note">
+                                {bs.sellableQuantity} valid / {bs.expiredQuantity} exp
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span className="dsm-expiry-date-text">
+                              {bs.earliestExpiryDate || "—"}
+                            </span>
+                            {typeof bs.daysUntilEarliestExpiry === "number" && (
+                              <div className="dsm-cell-sub">
+                                {bs.daysUntilEarliestExpiry < 0
+                                  ? `${Math.abs(bs.daysUntilEarliestExpiry)}d past`
+                                  : bs.daysUntilEarliestExpiry === 0
+                                    ? "Today"
+                                    : `${bs.daysUntilEarliestExpiry}d left`}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span className={`dsm-status-pill dsm-status-pill--${expMeta.tone}`}>
+                              {expMeta.label}
+                            </span>
                           </td>
                           <td>
                             <span className={`dsm-status-pill dsm-status-pill--${status.tone}`}>
@@ -1277,6 +1553,14 @@ export const ProductsPage = () => {
                                 title="View drug details"
                               >
                                 View
+                              </button>
+                              <button
+                                type="button"
+                                className="dsm-act-btn dsm-act-btn--batch"
+                                onClick={() => openBatchesForProduct(product, false)}
+                                title="Manage drug batches & expiry"
+                              >
+                                Batches ({bs.batchCount ?? 0})
                               </button>
                               {isAdmin && (
                                 <>
@@ -1325,6 +1609,8 @@ export const ProductsPage = () => {
               ) : (
                 paginatedProducts.map((product) => {
                   const status = getStockStatus(product);
+                  const bs = product.batchSummary || {};
+                  const expMeta = getExpiryBadgeMeta(bs.expiryStatus);
                   const menuOpen = openMenuId === product._id;
 
                   return (
@@ -1339,6 +1625,8 @@ export const ProductsPage = () => {
                         <div className="dsm-mobile-row__line2">
                           <span>{product.category}</span>
                           {product.dosageForm && <span>• {product.dosageForm}</span>}
+                          <span>• {bs.batchCount ?? 0} batch{(bs.batchCount ?? 0) === 1 ? "" : "es"}</span>
+                          {bs.earliestExpiryDate && <span>• Exp {bs.earliestExpiryDate}</span>}
                         </div>
                       </div>
 
@@ -1349,6 +1637,9 @@ export const ProductsPage = () => {
                           </span>
                           <div className="dsm-mobile-row__stock">
                             <span>{product.quantity ?? 0}</span>
+                            <span className={`dsm-status-pill dsm-status-pill--compact dsm-status-pill--${expMeta.tone}`}>
+                              {expMeta.label}
+                            </span>
                             <span className={`dsm-status-pill dsm-status-pill--compact dsm-status-pill--${status.tone}`}>
                               {status.key === "in_stock" ? "In Stock" : status.key === "out_of_stock" ? "Out" : "Low"}
                             </span>
@@ -1381,6 +1672,17 @@ export const ProductsPage = () => {
                                 }}
                               >
                                 View Details
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="dsm-mobile-menu__item"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  openBatchesForProduct(product, false);
+                                }}
+                              >
+                                Batch Management ({bs.batchCount ?? 0})
                               </button>
                               {isAdmin && (
                                 <>
@@ -1825,6 +2127,44 @@ export const ProductsPage = () => {
             <p className="muted" style={{ margin: "0.45rem 0 0", fontSize: "0.76rem" }}>
               Active selling mode ({sellingPriceMode === "fixed" ? "Fixed Price" : "Manual Entry"}): Min Selling Price acts as floor in Manual mode and exact price in Fixed mode.
             </p>
+          </div>
+
+          <div className="dsm-form-section">
+            <h5 className="dsm-form-section__title">Initial Batch &amp; Expiry (Optional)</h5>
+            <div className="dsm-form-grid">
+              <div>
+                <label className="dsm-label">Batch Number</label>
+                <input
+                  placeholder="e.g., B-2026-01"
+                  value={form.batchNumber}
+                  onChange={(e) => setForm({ ...form, batchNumber: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="dsm-label">Expiry Date</label>
+                <input
+                  type="date"
+                  value={form.expiryDate}
+                  onChange={(e) => setForm({ ...form, expiryDate: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="dsm-label">Manufacturing Date</label>
+                <input
+                  type="date"
+                  value={form.manufacturingDate}
+                  onChange={(e) => setForm({ ...form, manufacturingDate: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="dsm-label">Supplier</label>
+                <input
+                  placeholder="Supplier name"
+                  value={form.supplier}
+                  onChange={(e) => setForm({ ...form, supplier: e.target.value })}
+                />
+              </div>
+            </div>
           </div>
 
           <div className="dsm-modal-actions">
@@ -2333,6 +2673,17 @@ export const ProductsPage = () => {
               )}
 
               <div className="dsm-modal-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    const target = viewingProduct;
+                    setViewingProduct(null);
+                    openBatchesForProduct(target, false);
+                  }}
+                >
+                  Manage Batches
+                </button>
                 {isAdmin && (
                   <>
                     <button
@@ -2363,6 +2714,441 @@ export const ProductsPage = () => {
                   Close
                 </button>
               </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      {/* =========================================================
+          DRUG BATCH MANAGEMENT & EXPIRY TRACKING MODAL
+          ========================================================= */}
+      <Modal
+        isOpen={!!batchModalProduct}
+        onClose={() => {
+          setBatchModalProduct(null);
+          setEditingBatch(null);
+          setShowBatchForm(false);
+          setDeletingBatch(null);
+          setBatchFeedback(null);
+        }}
+        title={`Batch Management: ${batchModalProduct?.name || ""}`}
+        maxWidth="920px"
+      >
+        {batchModalProduct && (() => {
+          const bs = batchModalProduct.batchSummary || {};
+          const filteredBatches = batchList.filter((b) => {
+            if (batchStatusFilter !== "all" && b.statusKey !== batchStatusFilter) return false;
+            const q = batchSearch.trim().toLowerCase();
+            if (q) {
+              const hay = `${b.batchNumber || ""} ${b.supplier || ""} ${b.notes || ""}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          });
+
+          return (
+            <div className="stack" style={{ gap: "1rem" }}>
+              {/* Drug Switcher + Add Batch Action */}
+              <div className="dsm-batch-toolbar">
+                <div className="dsm-batch-drug-select">
+                  <label className="dsm-label" htmlFor="batch-drug-switcher">Select Drug</label>
+                  <select
+                    id="batch-drug-switcher"
+                    value={batchModalProduct._id}
+                    onChange={(e) => {
+                      const nextProd = products.find((p) => p._id === e.target.value);
+                      if (nextProd) openBatchesForProduct(nextProd, showBatchForm);
+                    }}
+                  >
+                    {products.map((p) => (
+                      <option key={p._id} value={p._id}>
+                        {p.name} ({p.quantity ?? 0} {p.unit || "units"})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {isAdmin && (
+                  <button
+                    type="button"
+                    id="toggle-add-batch-form-btn"
+                    className="btn pos-checkout-btn"
+                    style={{ alignSelf: "flex-end", minHeight: "42px" }}
+                    onClick={() => {
+                      if (showBatchForm && !editingBatch) {
+                        setShowBatchForm(false);
+                      } else {
+                        setEditingBatch(null);
+                        setBatchFeedback(null);
+                        setBatchForm({
+                          ...defaultBatchForm,
+                          productId: batchModalProduct._id,
+                          purchasePrice: batchModalProduct.purchasedPrice ?? "",
+                          sellingPrice: batchModalProduct.minSellingPrice ?? ""
+                        });
+                        setShowBatchForm(true);
+                      }
+                    }}
+                  >
+                    {showBatchForm && !editingBatch ? "Hide Batch Form" : "+ Add New Batch"}
+                  </button>
+                )}
+              </div>
+
+              {/* Drug Batch Summary Tiles */}
+              <div className="dsm-batch-summary-grid">
+                <div className="dsm-batch-summary-tile">
+                  <span>Total Batches</span>
+                  <strong>{batchList.length}</strong>
+                </div>
+                <div className="dsm-batch-summary-tile">
+                  <span>Valid Sellable Qty</span>
+                  <strong style={{ color: "var(--text-success)" }}>{bs.sellableQuantity ?? batchModalProduct.quantity ?? 0}</strong>
+                </div>
+                <div className="dsm-batch-summary-tile">
+                  <span>Expired Blocked Qty</span>
+                  <strong style={{ color: (bs.expiredQuantity || 0) > 0 ? "var(--text-danger)" : "var(--text-muted)" }}>
+                    {bs.expiredQuantity ?? 0}
+                  </strong>
+                </div>
+                <div className="dsm-batch-summary-tile">
+                  <span>Earliest Valid Expiry</span>
+                  <strong>{bs.earliestExpiryDate || "—"}</strong>
+                </div>
+              </div>
+
+              {batchFeedback && (
+                <div
+                  className={`fpm-feedback ${batchFeedback.type === "error" ? "fpm-feedback--error" : "fpm-feedback--success"}`}
+                  role="status"
+                >
+                  {batchFeedback.text}
+                </div>
+              )}
+
+              {/* Add / Edit Batch Form */}
+              {isAdmin && showBatchForm && (
+                <form onSubmit={handleSaveBatch} className="dsm-form-section dsm-batch-form" id="batch-entry-form">
+                  <div className="row-between" style={{ marginBottom: "0.5rem" }}>
+                    <h5 className="dsm-form-section__title" style={{ margin: 0 }}>
+                      {editingBatch ? `Edit Batch: ${editingBatch.batchNumber}` : `Add Drug Batch for ${batchModalProduct.name}`}
+                    </h5>
+                    <button
+                      type="button"
+                      className="dsm-act-btn"
+                      onClick={() => {
+                        setShowBatchForm(false);
+                        setEditingBatch(null);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+
+                  <div className="dsm-form-grid dsm-form-grid--3">
+                    <div>
+                      <label className="dsm-label" htmlFor="batch-number-input">Batch Number *</label>
+                      <input
+                        id="batch-number-input"
+                        required
+                        placeholder="e.g., LOT-2027-A"
+                        value={batchForm.batchNumber}
+                        onChange={(e) => setBatchForm({ ...batchForm, batchNumber: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="dsm-label" htmlFor="batch-quantity-input">
+                        {editingBatch ? "Remaining Quantity *" : "Batch Quantity *"}
+                      </label>
+                      <input
+                        id="batch-quantity-input"
+                        type="number"
+                        min={editingBatch ? "0" : "1"}
+                        required
+                        placeholder="50"
+                        value={batchForm.quantity}
+                        onChange={(e) => setBatchForm({ ...batchForm, quantity: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="dsm-label" htmlFor="batch-expiry-input">Expiry Date *</label>
+                      <input
+                        id="batch-expiry-input"
+                        type="date"
+                        required
+                        value={batchForm.expiryDate}
+                        onChange={(e) => setBatchForm({ ...batchForm, expiryDate: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="dsm-label" htmlFor="batch-mfg-input">Manufacturing Date</label>
+                      <input
+                        id="batch-mfg-input"
+                        type="date"
+                        value={batchForm.manufacturingDate}
+                        onChange={(e) => setBatchForm({ ...batchForm, manufacturingDate: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="dsm-label" htmlFor="batch-purchase-input">Purchase Price (ETB)</label>
+                      <input
+                        id="batch-purchase-input"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={batchForm.purchasePrice}
+                        onChange={(e) => setBatchForm({ ...batchForm, purchasePrice: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="dsm-label" htmlFor="batch-selling-input">Selling Price (ETB)</label>
+                      <input
+                        id="batch-selling-input"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={batchForm.sellingPrice}
+                        onChange={(e) => setBatchForm({ ...batchForm, sellingPrice: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="dsm-label" htmlFor="batch-supplier-input">Supplier</label>
+                      <input
+                        id="batch-supplier-input"
+                        placeholder="Supplier / Distributor"
+                        value={batchForm.supplier}
+                        onChange={(e) => setBatchForm({ ...batchForm, supplier: e.target.value })}
+                      />
+                    </div>
+                    <div style={{ gridColumn: "span 2" }}>
+                      <label className="dsm-label" htmlFor="batch-notes-input">Notes</label>
+                      <input
+                        id="batch-notes-input"
+                        placeholder="Storage or invoice reference..."
+                        value={batchForm.notes}
+                        onChange={(e) => setBatchForm({ ...batchForm, notes: e.target.value })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="dsm-modal-actions" style={{ marginTop: "0.75rem" }}>
+                    <button type="submit" id="save-batch-submit-btn" className="btn pos-checkout-btn" disabled={actionLoading}>
+                      {actionLoading ? "Saving Batch..." : editingBatch ? "Update Batch" : "Save Batch"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Search & Filter Existing Batches */}
+              <div className="dsm-batch-filter-row">
+                <input
+                  type="text"
+                  className="dsm-search-input"
+                  style={{ border: "1px solid var(--border)", borderRadius: "10px", padding: "0.5rem 0.75rem" }}
+                  placeholder="Search batch number or supplier..."
+                  value={batchSearch}
+                  onChange={(e) => setBatchSearch(e.target.value)}
+                />
+                <select
+                  className="dsm-filter-select"
+                  value={batchStatusFilter}
+                  onChange={(e) => setBatchStatusFilter(e.target.value)}
+                  aria-label="Filter batches by status"
+                >
+                  <option value="all">All Statuses ({batchList.length})</option>
+                  <option value="active">Active</option>
+                  <option value="expiring_soon">Expiring Soon</option>
+                  <option value="expired">Expired</option>
+                  <option value="depleted">Depleted</option>
+                </select>
+              </div>
+
+              {deletingBatch && (
+                <div className="pos-missing-price-alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.6rem" }}>
+                  <span>Delete batch <strong>{deletingBatch.batchNumber}</strong> ({deletingBatch.remainingQuantity} units remaining)?</span>
+                  <div style={{ display: "flex", gap: "0.5rem" }}>
+                    <button type="button" className="btn btn-secondary" onClick={() => setDeletingBatch(null)} disabled={actionLoading}>
+                      Cancel
+                    </button>
+                    <button type="button" className="btn btn-danger" onClick={() => handleDeleteBatch(deletingBatch)} disabled={actionLoading}>
+                      Confirm Delete
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {batchLoading ? (
+                <p className="muted" style={{ textAlign: "center", padding: "1.5rem" }}>Loading batch records...</p>
+              ) : filteredBatches.length === 0 ? (
+                <p className="muted" style={{ textAlign: "center", padding: "1.5rem" }}>
+                  No batches match your filter for this drug.
+                </p>
+              ) : (
+                <>
+                  {/* Desktop Batch Table */}
+                  <div className="table-responsive dsm-batch-desktop-table">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Batch #</th>
+                          <th className="dsm-num-col">Remaining</th>
+                          {isAdmin && <th className="dsm-num-col">Purchase</th>}
+                          <th>Expiry Date</th>
+                          <th>Days Left</th>
+                          <th>Supplier</th>
+                          <th>Status</th>
+                          {isAdmin && <th style={{ textAlign: "right" }}>Actions</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredBatches.map((b) => {
+                          const tone =
+                            b.statusKey === "expired"
+                              ? "danger"
+                              : b.statusKey === "expiring_soon"
+                                ? "warning"
+                                : b.statusKey === "depleted"
+                                  ? "muted"
+                                  : "healthy";
+                          const daysText =
+                            b.daysRemaining < 0
+                              ? `-${Math.abs(b.daysRemaining)}d`
+                              : b.daysRemaining === 0
+                                ? "Today"
+                                : `${b.daysRemaining}d`;
+                          return (
+                            <tr key={b._id}>
+                              <td>
+                                <strong>{b.batchNumber}</strong>
+                                {b.isInitialStockMigration && (
+                                  <div className="muted" style={{ fontSize: "0.7rem" }}>Initial 2028-01-01</div>
+                                )}
+                              </td>
+                              <td className="dsm-num-col">
+                                <strong>{b.remainingQuantity}</strong> / {b.initialQuantity}
+                              </td>
+                              {isAdmin && (
+                                <td className="dsm-num-col">{formatCurrency(b.purchasePrice || 0)}</td>
+                              )}
+                              <td>{b.expiryDateFormatted}</td>
+                              <td>{daysText}</td>
+                              <td>{b.supplier || "—"}</td>
+                              <td>
+                                <span className={`dsm-status-pill dsm-status-pill--${tone}`}>
+                                  {b.status}
+                                </span>
+                              </td>
+                              {isAdmin && (
+                                <td>
+                                  <div className="dsm-row-actions">
+                                    <button
+                                      type="button"
+                                      className="dsm-act-btn"
+                                      onClick={() => {
+                                        setEditingBatch(b);
+                                        setBatchForm({
+                                          productId: batchModalProduct._id,
+                                          batchNumber: b.batchNumber || "",
+                                          quantity: String(b.remainingQuantity ?? 0),
+                                          purchasePrice: String(b.purchasePrice ?? ""),
+                                          sellingPrice: String(b.sellingPrice ?? ""),
+                                          manufacturingDate: b.manufacturingDateFormatted || "",
+                                          expiryDate: b.expiryDateFormatted || "",
+                                          supplier: b.supplier || "",
+                                          notes: b.notes || ""
+                                        });
+                                        setShowBatchForm(true);
+                                      }}
+                                    >
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="dsm-act-btn dsm-act-btn--delete"
+                                      onClick={() => setDeletingBatch(b)}
+                                    >
+                                      Delete
+                                    </button>
+                                  </div>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Mobile Compact Batch Cards */}
+                  <div className="dsm-batch-mobile-list">
+                    {filteredBatches.map((b) => {
+                      const tone =
+                        b.statusKey === "expired"
+                          ? "danger"
+                          : b.statusKey === "expiring_soon"
+                            ? "warning"
+                            : b.statusKey === "depleted"
+                              ? "muted"
+                              : "healthy";
+                      const daysText =
+                        b.daysRemaining < 0
+                          ? `Expired ${Math.abs(b.daysRemaining)}d ago`
+                          : b.daysRemaining === 0
+                            ? "Expires Today"
+                            : `${b.daysRemaining}d left`;
+
+                      return (
+                        <div key={b._id} className="dsm-batch-mobile-card">
+                          <div className="row-between" style={{ gap: "0.4rem" }}>
+                            <strong>{b.batchNumber}</strong>
+                            <span className={`dsm-status-pill dsm-status-pill--compact dsm-status-pill--${tone}`}>
+                              {b.status}
+                            </span>
+                          </div>
+                          <div className="dsm-batch-mobile-card__meta">
+                            <span>Qty: <strong>{b.remainingQuantity}</strong> / {b.initialQuantity}</span>
+                            <span>Exp: <strong>{b.expiryDateFormatted}</strong> ({daysText})</span>
+                            {isAdmin && <span>Cost: {formatCurrency(b.purchasePrice || 0)}</span>}
+                            {b.supplier && <span>Supplier: {b.supplier}</span>}
+                          </div>
+                          {isAdmin && (
+                            <div className="dsm-row-actions" style={{ justifyContent: "flex-start" }}>
+                              <button
+                                type="button"
+                                className="dsm-act-btn"
+                                onClick={() => {
+                                  setEditingBatch(b);
+                                  setBatchForm({
+                                    productId: batchModalProduct._id,
+                                    batchNumber: b.batchNumber || "",
+                                    quantity: String(b.remainingQuantity ?? 0),
+                                    purchasePrice: String(b.purchasePrice ?? ""),
+                                    sellingPrice: String(b.sellingPrice ?? ""),
+                                    manufacturingDate: b.manufacturingDateFormatted || "",
+                                    expiryDate: b.expiryDateFormatted || "",
+                                    supplier: b.supplier || "",
+                                    notes: b.notes || ""
+                                  });
+                                  setShowBatchForm(true);
+                                }}
+                              >
+                                Edit Batch
+                              </button>
+                              <button
+                                type="button"
+                                className="dsm-act-btn dsm-act-btn--delete"
+                                onClick={() => setDeletingBatch(b)}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           );
         })()}

@@ -9,6 +9,7 @@ import {
   getWeekOffset
 } from "../services/analyticsService.js";
 import { buildDateFilter, validateDateParams, resolveEffectiveDateFilter } from "../utils/dateFilterUtil.js";
+import { buildExpiryAlertsSummary } from "../services/batchService.js";
 
 /**
  * GET /api/dashboard/admin
@@ -19,9 +20,10 @@ export const getAdminDashboard = async (req, res, next) => {
     const dateFilter = buildDateFilter(req.query);
     const hasExplicitDateFilter = Object.keys(dateFilter).length > 0;
 
-    const [metrics, chartData] = await Promise.all([
+    const [metrics, chartData, expiryAlertsSummary] = await Promise.all([
       getDashboardMetrics({ dateFilter, hasExplicitDateFilter, isAdmin: true }),
-      getDashboardTrendData({}, weekOffset, dateFilter, hasExplicitDateFilter, null)
+      getDashboardTrendData({}, weekOffset, dateFilter, hasExplicitDateFilter, null),
+      buildExpiryAlertsSummary()
     ]);
 
     return res.json({
@@ -35,6 +37,7 @@ export const getAdminDashboard = async (req, res, next) => {
       totalSales: metrics.totalSales,
       totalTransactions: metrics.totalTransactions,
       totalItemsSold: metrics.totalItemsSold,
+      expiryAlertsSummary,
       dailyTrend: chartData.dailyWeekTrend,
       weeklyTrend: chartData.weeklyPerformance,
       dailyWeekTrend: chartData.dailyWeekTrend,

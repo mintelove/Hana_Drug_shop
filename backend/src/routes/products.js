@@ -1,12 +1,22 @@
 import express from "express";
 import { body } from "express-validator";
 import { Product } from "../models/Product.js";
+import { DrugBatch } from "../models/DrugBatch.js";
+import { Notification } from "../models/Notification.js";
 import { Sale } from "../models/Sale.js";
 import { protect, authorize } from "../middleware/auth.js";
 import { handleValidation } from "../utils/validation.js";
 import { emitStockUpdate } from "../utils/socket.js";
 import { APP_CURRENCY, getRecordCurrency, toAppCurrency } from "../utils/currency.js";
 import { isAdminOrDev } from "../utils/roles.js";
+import {
+  enrichProductsWithBatches,
+  parseDateOnlyUTC,
+  reconcileStockAdjustmentToBatches,
+  syncExpiryNotificationsForAllBatches,
+  syncProductStockFromBatches
+} from "../services/batchService.js";
+import { INITIAL_STOCK_EXPIRY_ISO, INITIAL_STOCK_BATCH_NUMBER } from "../utils/migrateInitialBatchExpiry.js";
 
 const router = express.Router();
 
@@ -42,7 +52,8 @@ router.get("/", protect, async (req, res, next) => {
       }
       return data;
     });
-    return res.json(normalizedProducts);
+    const enrichedProducts = await enrichProductsWithBatches(normalizedProducts);
+    return res.json(enrichedProducts);
   } catch (error) {
     return next(error);
   }
@@ -74,6 +85,9 @@ router.post(
         });
       }
 
+      const initialExpiry =
+        parseDateOnlyUTC(req.body.expiryDate) || new Date(INITIAL_STOCK_EXPIRY_ISO);
+
       const product = await Product.create({
         name: req.body.name,
         genericName: req.body.genericName || "",
@@ -89,13 +103,36 @@ router.post(
         lowStockThreshold: req.body.lowStockThreshold,
         currency: APP_CURRENCY,
         initialStock: qty,
+        initialExpiryDate: initialExpiry,
         isSample: false
       });
-      emitStockUpdate({ type: "product-created", product });
+
+      if (qty > 0) {
+        const parsedMfg = req.body.manufacturingDate ? parseDateOnlyUTC(req.body.manufacturingDate) : null;
+        const batchNum = String(req.body.batchNumber || "").trim() || INITIAL_STOCK_BATCH_NUMBER;
+        await DrugBatch.create({
+          product_id: product._id,
+          batchNumber: batchNum,
+          initialQuantity: qty,
+          remainingQuantity: qty,
+          purchasePrice: purchasedPrice,
+          sellingPrice: minSellingPrice,
+          manufacturingDate: parsedMfg,
+          expiryDate: initialExpiry,
+          supplier: String(req.body.supplier || "").trim(),
+          isInitialStockMigration: !req.body.expiryDate && !req.body.batchNumber,
+          createdBy: req.user._id
+        });
+        await syncProductStockFromBatches(product._id);
+        await syncExpiryNotificationsForAllBatches({ emitRealtime: true });
+      }
+
+      const [enriched] = await enrichProductsWithBatches([product.toObject()]);
+      emitStockUpdate({ type: "product-created", product: enriched });
       return res.status(201).json({
         success: true,
         message: "Product Added Successfully",
-        product
+        product: enriched
       });
     } catch (error) {
       return next(error);
@@ -166,11 +203,21 @@ router.put(
       }
 
       const product = await Product.findByIdAndUpdate(req.params.id, updateData, { new: true });
-      emitStockUpdate({ type: "product-updated", product });
+      if (req.body.quantity !== undefined) {
+        await reconcileStockAdjustmentToBatches(
+          product,
+          Number(req.body.quantity),
+          req.body.expiryDate || null
+        );
+        await syncExpiryNotificationsForAllBatches({ emitRealtime: true });
+      }
+      const freshProduct = await Product.findById(req.params.id).lean();
+      const [enriched] = await enrichProductsWithBatches([freshProduct]);
+      emitStockUpdate({ type: "product-updated", product: enriched });
       return res.json({
         success: true,
         message: "Product Updated Successfully",
-        product
+        product: enriched
       });
     } catch (error) {
       return next(error);
@@ -205,6 +252,10 @@ router.delete("/:id", protect, authorize("admin"), async (req, res, next) => {
     }
     const salesCount = await Sale.countDocuments({ product_id: product._id });
     await Product.findByIdAndDelete(req.params.id);
+    await Promise.all([
+      DrugBatch.deleteMany({ product_id: product._id }),
+      Notification.deleteMany({ product_id: product._id })
+    ]);
     emitStockUpdate({ type: "product-deleted", productId: req.params.id });
     return res.json({
       success: true,

@@ -35,6 +35,7 @@ import categoryRoutes from "./routes/categories.js";
 import editRequestRoutes from "./routes/editRequests.js";
 import notificationRoutes from "./routes/notifications.js";
 import settingsRoutes from "./routes/settings.js";
+import batchRoutes from "./routes/batches.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { setSocketInstance } from "./utils/socket.js";
 import { seedAdmin } from "./seedAdmin.js";
@@ -42,6 +43,8 @@ import { seedDeveloperSuperAdmin } from "./seedDeveloperSuperAdmin.js";
 import { seedPharmacyCatalog } from "./seedPharmacyCatalog.js";
 import { migrateLegacyCurrencyToEtb } from "./utils/currencyMigration.js";
 import { migrateInitialStock } from "./utils/migrateInitialStock.js";
+import { migrateInitialBatchExpiry } from "./utils/migrateInitialBatchExpiry.js";
+import { startExpiryMonitorScheduler } from "./services/batchService.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -75,6 +78,7 @@ app.use("/api/categories", categoryRoutes);
 app.use("/api/edit-requests", editRequestRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/settings", settingsRoutes);
+app.use("/api/batches", batchRoutes);
 
 app.use(errorHandler);
 
@@ -95,7 +99,9 @@ connectDB()
   .then(seedAdmin)
   .then(seedDeveloperSuperAdmin)
   .then(() => seedPharmacyCatalog())
+  .then(() => migrateInitialBatchExpiry())
   .then(() => {
+    startExpiryMonitorScheduler();
     server.listen(port, () => {
       // eslint-disable-next-line no-console
       console.log("Server running");

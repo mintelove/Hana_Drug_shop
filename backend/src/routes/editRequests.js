@@ -9,6 +9,7 @@ import { protect, authorize } from "../middleware/auth.js";
 import { emitStockUpdate } from "../utils/socket.js";
 import { getRecordCurrency, toAppCurrency } from "../utils/currency.js";
 import { getSellingPriceMode } from "../services/settingsService.js";
+import { restoreBatchesForSale, syncExpiryNotificationsForAllBatches } from "../services/batchService.js";
 
 const router = express.Router();
 
@@ -364,11 +365,8 @@ router.patch("/:id", protect, authorize("admin", "purchaser"), async (req, res, 
       if (reqType === "return") {
         // Return approved: restore stock
         if (sale.status === "active" || sale.status === "pending_return") {
-          const product = await Product.findById(sale.product_id);
-          if (product) {
-            product.quantity += sale.quantity;
-            await product.save();
-          }
+          await restoreBatchesForSale(sale);
+          syncExpiryNotificationsForAllBatches({ emitRealtime: true }).catch(() => {});
           sale.status = "returned_by_admin";
           sale.adminMessage = "Customer refund approved and processed.";
           sale.adminUsername = req.user.name || req.user.email || "Admin";

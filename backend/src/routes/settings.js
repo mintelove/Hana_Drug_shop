@@ -8,8 +8,11 @@ import {
   getGlobalSettings,
   updateSellingPriceMode,
   getSalesmanVisibilitySettings,
-  updateSalesmanVisibilitySettings
+  updateSalesmanVisibilitySettings,
+  getExpiryAlertSettings,
+  updateExpiryAlertSettings
 } from "../services/settingsService.js";
+import { syncExpiryNotificationsForAllBatches } from "../services/batchService.js";
 import { isDeveloperSuperAdmin } from "../utils/roles.js";
 import { recordDeveloperAudit } from "../services/developerAuditService.js";
 
@@ -21,9 +24,10 @@ const router = express.Router();
  */
 router.get("/selling-price-mode", protect, async (req, res, next) => {
   try {
-    const [setting, salesmanVisibility] = await Promise.all([
+    const [setting, salesmanVisibility, expirySettings] = await Promise.all([
       getGlobalSettings(),
-      getSalesmanVisibilitySettings()
+      getSalesmanVisibilitySettings(),
+      getExpiryAlertSettings()
     ]);
     return res.json({
       success: true,
@@ -32,6 +36,7 @@ router.get("/selling-price-mode", protect, async (req, res, next) => {
       salesmanVisibilityDays: salesmanVisibility.salesmanVisibilityDays,
       minAllowedDate: salesmanVisibility.minAllowedDate,
       maxAllowedDate: salesmanVisibility.maxAllowedDate,
+      expiryAlertDays: expirySettings.expiryAlertDays,
       updatedAt: setting.updatedAt,
       updatedBy: setting.updatedBy
         ? {
@@ -45,6 +50,70 @@ router.get("/selling-price-mode", protect, async (req, res, next) => {
     return next(error);
   }
 });
+
+/**
+ * GET /api/settings/expiry-alerts
+ * Returns persistent Drug Expiry Notification window configuration (defaults to 60 days).
+ */
+router.get("/expiry-alerts", protect, async (req, res, next) => {
+  try {
+    const expirySettings = await getExpiryAlertSettings();
+    return res.json({
+      success: true,
+      expiryAlertDays: expirySettings.expiryAlertDays,
+      updatedAt: expirySettings.updatedAt
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/**
+ * PUT /api/settings/expiry-alerts
+ * Strictly Admin / Developer Super Admin: update Drug Expiry Notification period (days) and re-evaluate alerts.
+ */
+router.put(
+  "/expiry-alerts",
+  protect,
+  authorize("admin"),
+  [
+    body("expiryAlertDays")
+      .isInt({ min: 1, max: 3650 })
+      .withMessage("expiryAlertDays must be a whole number between 1 and 3650.")
+  ],
+  handleValidation,
+  async (req, res, next) => {
+    try {
+      const updated = await updateExpiryAlertSettings(req.body.expiryAlertDays, req.user._id);
+      const syncResult = await syncExpiryNotificationsForAllBatches({ emitRealtime: true });
+
+      emitStockUpdate({
+        type: "expiry-settings-updated",
+        expiryAlertDays: updated.expiryAlertDays
+      });
+
+      if (isDeveloperSuperAdmin(req.user.role)) {
+        await recordDeveloperAudit({
+          req,
+          action: "DEVELOPER_SETTINGS_UPDATED",
+          targetType: "AppSetting",
+          details: `Updated expiry alert notification window to ${updated.expiryAlertDays} day(s). Synced alerts (created=${syncResult.created}, updated=${syncResult.updated}, removed=${syncResult.removed}).`,
+          status: "success"
+        });
+      }
+
+      return res.json({
+        success: true,
+        expiryAlertDays: updated.expiryAlertDays,
+        updatedAt: updated.updatedAt,
+        syncResult,
+        message: `Expiry notification window saved: ${updated.expiryAlertDays} day(s) before expiry.`
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
 
 /**
  * GET /api/settings/salesman-visibility

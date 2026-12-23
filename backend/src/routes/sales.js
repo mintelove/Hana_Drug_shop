@@ -12,6 +12,13 @@ import { getDateLabel, resolveEffectiveDateFilter } from "../utils/dateFilterUti
 import { notifySaleCreated, notifyLowStock } from "../services/notificationService.js";
 import { getSellingPriceMode, getSalesmanVisibilitySettings } from "../services/settingsService.js";
 import { isAdminOrDev, ROLE_SALESMAN } from "../utils/roles.js";
+import { DrugBatch } from "../models/DrugBatch.js";
+import {
+  allocateAndDeductFEFO,
+  reconcileStockAdjustmentToBatches,
+  restoreBatchesForSale,
+  syncExpiryNotificationsForAllBatches
+} from "../services/batchService.js";
 
 const router = express.Router();
 
@@ -746,12 +753,9 @@ router.post("/:id/return", protect, authorize("admin", "purchaser"), async (req,
       }
     }
 
-    // Restore stock
-    const product = await Product.findById(sale.product_id);
-    if (product) {
-      product.quantity += sale.quantity;
-      await product.save();
-    }
+    // Restore batch and product stock cleanly
+    await restoreBatchesForSale(sale);
+    syncExpiryNotificationsForAllBatches({ emitRealtime: true }).catch(() => {});
 
     sale.status = "returned_by_admin";
     sale.operationUsed = true;
@@ -830,15 +834,16 @@ router.put("/:id", protect, authorize("salesman", "admin"), async (req, res, nex
       if (isNaN(newQty) || newQty < 1) {
         return res.status(400).json({ success: false, message: "Quantity must be at least 1." });
       }
-      // Adjust product stock
+      // Adjust batch & product stock cleanly
       const product = await Product.findById(sale.product_id._id || sale.product_id);
       if (product) {
         const diff = newQty - oldQuantity;
-        if (diff > 0 && product.quantity < diff) {
-          return res.status(400).json({ success: false, message: "Insufficient stock for this edit." });
+        if (diff > 0) {
+          await allocateAndDeductFEFO(product, diff);
+        } else if (diff < 0) {
+          await reconcileStockAdjustmentToBatches(product, (Number(product.quantity) || 0) - diff);
         }
-        product.quantity -= diff;
-        await product.save();
+        syncExpiryNotificationsForAllBatches({ emitRealtime: true }).catch(() => {});
       }
       sale.quantity = newQty;
     }
@@ -981,22 +986,46 @@ router.post(
         authoritativeSellingPrice = parsedSellingPrice;
       }
 
-      if (product.quantity < quantity) {
-        return res.status(400).json({ success: false, message: "Insufficient stock quantity." });
+      // FEFO (First Expired, First Out) allocation with strict expired-batch protection
+      let updatedProduct = product;
+      let batchAllocations = [];
+      try {
+        const fefoResult = await allocateAndDeductFEFO(product, quantity);
+        updatedProduct = fefoResult.updatedProduct || product;
+        batchAllocations = fefoResult.allocations || [];
+      } catch (fefoErr) {
+        return res.status(fefoErr.status || 400).json({
+          success: false,
+          message: fefoErr.message || "Unable to dispense batch stock."
+        });
       }
-
-      product.quantity -= quantity;
-      await product.save();
 
       const isVat = vatApplied === true;
       const baseTotal = Number((authoritativeSellingPrice * quantity).toFixed(2));
       const vatAmount = isVat ? Number((authoritativeSellingPrice * 0.15 * quantity).toFixed(2)) : 0;
       const totalPrice = isVat ? Number((baseTotal + vatAmount).toFixed(2)) : baseTotal;
 
-      // Snapshot the purchased price from the product for profit tracking
-      const purchasedPriceSnapshot = product.purchasedPrice
+      // Snapshot the purchased price from allocated batches (or product fallback) for accurate profit tracking
+      let purchasedPriceSnapshot = product.purchasedPrice
         ? toAppCurrency(product.purchasedPrice, sourceCurrency)
         : 0;
+      if (batchAllocations.length > 0) {
+        const batchDocs = await DrugBatch.find({
+          _id: { $in: batchAllocations.map((a) => a.batch_id) }
+        })
+          .select("purchasePrice")
+          .lean();
+        const costMap = new Map(batchDocs.map((b) => [String(b._id), Number(b.purchasePrice) || 0]));
+        const totalCost = batchAllocations.reduce((sum, alloc) => {
+          const unitCost = costMap.get(String(alloc.batch_id));
+          const resolved = unitCost > 0 ? unitCost : purchasedPriceSnapshot;
+          return sum + resolved * alloc.quantity;
+        }, 0);
+        if (quantity > 0 && totalCost > 0) {
+          purchasedPriceSnapshot = Number((totalCost / quantity).toFixed(2));
+        }
+      }
+
       const sale = await Sale.create({
         product_id: product._id,
         product_name: product.name,
@@ -1008,20 +1037,22 @@ router.post(
         salesman_id: req.user._id,
         vatApplied: isVat,
         vat_amount: vatAmount,
-        sellingPriceMode
+        sellingPriceMode,
+        batchAllocations
       });
 
       const socketSafeSale = sanitizeSaleForRole(sale, "salesman");
       emitStockUpdate({
         type: "sale-created",
         productId: product._id,
-        remainingQuantity: product.quantity,
+        remainingQuantity: updatedProduct.quantity,
         sale: socketSafeSale
       });
 
       // Fire notifications asynchronously — never block the sale response
       notifySaleCreated(sale, req.user).catch(() => {});
-      notifyLowStock(product).catch(() => {});
+      notifyLowStock(updatedProduct).catch(() => {});
+      syncExpiryNotificationsForAllBatches({ emitRealtime: true }).catch(() => {});
 
       return res.status(201).json(sanitizeSaleForRole(sale, req.user.role));
     } catch (error) {

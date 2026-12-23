@@ -20,7 +20,7 @@ const ALWAYS_PRESERVED_COLLECTIONS = ["users", "resetaudits", "appsettings", "de
 const ALWAYS_PRESERVED = new Set(ALWAYS_PRESERVED_COLLECTIONS);
 
 // Resettable collections in the database
-const RESETTABLE_COLLECTIONS = ["categories", "products", "sales", "editrequests", "price_change_requests", "return_requests"];
+const RESETTABLE_COLLECTIONS = ["categories", "products", "drugbatches", "sales", "editrequests", "price_change_requests", "return_requests"];
 
 // All system collections in the database
 const ALL_COLLECTIONS = [...RESETTABLE_COLLECTIONS, ...ALWAYS_PRESERVED_COLLECTIONS];
@@ -31,7 +31,7 @@ const VALID_OPTIONS = new Set(["all", "categories", "products", "sales", "profit
 // Maps a retention option → the Mongoose collection name(s) it protects
 const OPTION_TO_COLLECTIONS = {
   categories: ["categories"],
-  products: ["products"],
+  products: ["products", "drugbatches"],
   sales: ["sales", "editrequests", "price_change_requests", "return_requests"],
   profits: ["sales", "editrequests", "price_change_requests", "return_requests"]
 };

@@ -138,3 +138,43 @@ export async function updateSalesmanVisibilitySettings({ salesmanCanViewProfit, 
     updatedBy: setting.updatedBy
   };
 }
+
+/**
+ * Retrieve persistent Drug Expiry Notification period in days (defaults to 60 days / 2 months).
+ */
+export async function getExpiryAlertSettings() {
+  const setting = await getGlobalSettings();
+  const expiryAlertDays = Math.min(3650, Math.max(1, Number(setting?.expiryAlertDays) || 60));
+  return {
+    expiryAlertDays,
+    updatedAt: setting?.updatedAt || null,
+    updatedBy: setting?.updatedBy || null
+  };
+}
+
+/**
+ * Persist Drug Expiry Notification period in days (Admin / Developer Super Admin only).
+ */
+export async function updateExpiryAlertSettings(expiryAlertDays, userId) {
+  const parsedDays = Number.parseInt(expiryAlertDays, 10);
+  if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 3650) {
+    throw new Error("expiryAlertDays must be a whole number between 1 and 3650.");
+  }
+
+  const setting = await AppSetting.findOneAndUpdate(
+    { key: GLOBAL_KEY },
+    {
+      $set: {
+        expiryAlertDays: parsedDays,
+        updatedBy: userId || null
+      }
+    },
+    { new: true, upsert: true, setDefaultsOnInsert: true }
+  ).populate("updatedBy", "name email role");
+
+  return {
+    expiryAlertDays: Number(setting.expiryAlertDays) || 60,
+    updatedAt: setting.updatedAt,
+    updatedBy: setting.updatedBy
+  };
+}

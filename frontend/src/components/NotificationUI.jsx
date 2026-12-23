@@ -8,6 +8,8 @@ const typeIcons = {
   sale_created: "🛒",
   low_stock: "⚠️",
   critical_stock: "🚨",
+  batch_expired: "🚨",
+  batch_expiring_soon: "⏳",
   edit_request: "📋",
   info: "🔔"
 };
@@ -16,6 +18,8 @@ const typeColors = {
   sale_created: "#2563eb",
   low_stock: "#f59e0b",
   critical_stock: "#ef4444",
+  batch_expired: "#ef4444",
+  batch_expiring_soon: "#f59e0b",
   edit_request: "#8b5cf6",
   info: "#10b981"
 };

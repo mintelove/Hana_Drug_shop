@@ -20,6 +20,16 @@ const appSettingSchema = new mongoose.Schema(
       min: 1,
       max: 3650
     },
+    expiryAlertDays: {
+      type: Number,
+      default: 60,
+      min: 1,
+      max: 3650
+    },
+    initialBatchExpiryMigrated: {
+      type: Boolean,
+      default: false
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

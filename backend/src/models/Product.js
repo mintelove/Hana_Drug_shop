@@ -16,6 +16,7 @@ const productSchema = new mongoose.Schema(
     initialStock: { type: Number, default: 0, min: 0 },
     category: { type: String, required: true, trim: true },
     lowStockThreshold: { type: Number, default: 1, min: 1 },
+    initialExpiryDate: { type: Date, default: null },
     isSample: { type: Boolean, default: false }
   },
   { timestamps: true }

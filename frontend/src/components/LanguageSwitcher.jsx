@@ -106,6 +106,8 @@ export const LanguageSwitcher = () => {
   // Helper to derive notification type label
   const getTypeLabel = (notif) => {
     const t = notif.type || "";
+    if (t === "batch_expired") return "Expired Drug Batch";
+    if (t === "batch_expiring_soon") return "Near Expiry Alert";
     if (t.includes("price_change")) return "Price Change Request";
     if (t.includes("return")) return "Return Request";
     return "Notification";
@@ -114,6 +116,8 @@ export const LanguageSwitcher = () => {
   // Helper to derive status badge for notification
   const getStatusInfo = (notif) => {
     const t = notif.type || "";
+    if (t === "batch_expired") return { label: "Critical / Expired", color: "#ef4444", bg: "#ef444422" };
+    if (t === "batch_expiring_soon") return { label: "Critical / Near Expiry", color: "#f59e0b", bg: "#f59e0b22" };
     if (t.includes("submitted")) return { label: "Pending Review", color: "#f59e0b", bg: "#f59e0b22" };
     if (t.includes("approved")) return { label: "Approved", color: "#10b981", bg: "#10b98122" };
     if (t.includes("rejected")) return { label: "Rejected", color: "#ef4444", bg: "#ef444422" };
