@@ -944,25 +944,31 @@ export const ProductsPage = () => {
   return (
     <div className="stack" style={{ gap: "1.25rem" }}>
       {/* PHARMACY INVENTORY HERO HEADER */}
-      <GlassPanel tier="high" className="pharmacy-hero-header">
-        <div className="pharmacy-hero-header__top">
-          <div className="pharmacy-page-header__brand">
-            <HanaLogo variant="icon" size="md" animated={true} />
-            <div>
-              <div className="pharmacy-page-header__eyebrow">
-                HANA DRUG SHOP &rsaquo; DRUG STOCK MANAGEMENT
+      <GlassPanel tier="high" className="pharmacy-hero-header dsm-hero-header">
+        <div className="pharmacy-hero-header__top dsm-hero-top">
+          <div className="pharmacy-page-header__brand dsm-hero-brand">
+            <HanaLogo variant="icon" size="md" animated={true} className="dsm-hero-logo" />
+            <div className="dsm-hero-text">
+              <div className="pharmacy-page-header__eyebrow dsm-hero-eyebrow">
+                <span className="dsm-hero-copy--desktop">HANA DRUG SHOP &rsaquo; DRUG STOCK MANAGEMENT</span>
+                <span className="dsm-hero-copy--mobile">Hana Drug Shop &rsaquo; Drug Stock</span>
               </div>
-              <h2 className="pharmacy-hero-header__title">
+              <h2 className="pharmacy-hero-header__title dsm-hero-title">
                 {t("products.title") || "Drug Stock Management"}
               </h2>
-              <p className="pharmacy-hero-header__welcome">
-                Professional Pharmacy Inventory, Category Governance &amp; Pricing Control
+              <p className="pharmacy-hero-header__welcome dsm-hero-desc">
+                <span className="dsm-hero-copy--desktop">
+                  Professional Pharmacy Inventory, Category Governance &amp; Pricing Control
+                </span>
+                <span className="dsm-hero-copy--mobile">
+                  Manage drugs, batches, inventory, categories and pricing.
+                </span>
               </p>
             </div>
           </div>
 
           <div className="dsm-hero-actions">
-            <span className={`selling-mode-pill selling-mode-pill--${sellingPriceMode}`}>
+            <span className={`selling-mode-pill selling-mode-pill--${sellingPriceMode} dsm-mode-pill`}>
               <span className="selling-mode-pill__dot" />
               {sellingPriceMode === "fixed" ? "Fixed Price Mode" : "Manual Price Mode"}
             </span>
@@ -977,11 +983,11 @@ export const ProductsPage = () => {
 
             {canManageProducts && (
               <>
-                {activeTab === "inventory" && products.length > 0 && (
+                {products.length > 0 && (
                   <button
                     type="button"
                     id="open-batch-management-btn"
-                    className="btn btn-secondary dsm-btn"
+                    className={`btn btn-secondary dsm-btn dsm-act-batch ${activeTab !== "inventory" ? "dsm-mobile-only-btn" : ""}`}
                     onClick={() => openBatchesForProduct(products[0], true)}
                   >
                     + Add Drug Batch
@@ -989,18 +995,23 @@ export const ProductsPage = () => {
                 )}
                 <button
                   type="button"
-                  className="btn pos-checkout-btn dsm-btn"
+                  className={`btn pos-checkout-btn dsm-btn dsm-act-drug ${activeTab !== "inventory" ? "dsm-mobile-only-btn" : ""}`}
                   onClick={() => {
-                    if (activeTab === "categories") {
-                      setCatForm(defaultCategoryForm);
-                      setShowAddCategoryModal(true);
-                    } else {
-                      setForm({ ...defaultDrugForm, category: selectedCategory || categories[0]?.name || "" });
-                      setShowAddModal(true);
-                    }
+                    setForm({ ...defaultDrugForm, category: selectedCategory || categories[0]?.name || "" });
+                    setShowAddModal(true);
                   }}
                 >
-                  {activeTab === "categories" ? "+ Add Category" : `+ ${t("common.addProduct") || "Add Drug"}`}
+                  {`+ ${t("common.addProduct") || "Add Drug"}`}
+                </button>
+                <button
+                  type="button"
+                  className={`btn dsm-btn dsm-act-category ${activeTab === "categories" ? "pos-checkout-btn" : "btn-secondary dsm-mobile-only-btn"}`}
+                  onClick={() => {
+                    setCatForm(defaultCategoryForm);
+                    setShowAddCategoryModal(true);
+                  }}
+                >
+                  + Add Category
                 </button>
               </>
             )}
