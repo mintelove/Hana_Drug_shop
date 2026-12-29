@@ -13160,8 +13160,9 @@ textarea:focus {
   align-items: center;
   justify-content: center;
   background: #000000;
-  border-radius: 10px;
-  border: 1px solid rgba(102, 255, 102, 0.52);
+  border-radius: 50%;
+  aspect-ratio: 1 / 1;
+  border: 1px solid rgba(102, 255, 102, 0.58);
   overflow: hidden;
   flex-shrink: 0;
   animation: mamNeonPulse 3.2s ease-in-out infinite;
@@ -13212,9 +13213,9 @@ textarea:focus {
 }
 
 .mam-logo-link--login .mam-logo-link__glow-frame {
-  width: 38px;
-  height: 30px;
-  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
 }
 
 .mam-logo-link--login .mam-logo-link__text {
@@ -13239,6 +13240,11 @@ textarea:focus {
   border-top: 1px solid var(--border);
 }
 
+/* Hide MaM footer link whenever a page loading screen is active */
+.content:has(.global-page-loader) .app-content-footer {
+  display: none;
+}
+
 .mam-logo-link--footer {
   padding: 0.34rem 0.82rem 0.34rem 0.4rem;
   background: rgba(3, 8, 5, 0.92);
@@ -13248,8 +13254,8 @@ textarea:focus {
 
 .mam-logo-link--footer .mam-logo-link__glow-frame {
   width: 32px;
-  height: 26px;
-  border-radius: 7px;
+  height: 32px;
+  border-radius: 50%;
 }
 
 .mam-logo-link--footer .mam-logo-link__text {
@@ -13456,12 +13462,15 @@ textarea:focus {
 .mam-hero__logo-card {
   position: relative;
   z-index: 2;
-  width: min(260px, 72vw);
-  aspect-ratio: 4 / 3;
-  border-radius: 22px;
+  width: min(220px, 64vw);
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
   background: #000000;
-  border: 2px solid rgba(102, 255, 102, 0.62);
+  border: 2px solid rgba(102, 255, 102, 0.65);
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   animation: mamNeonPulse 3.2s ease-in-out infinite;
 }
 
@@ -13470,6 +13479,7 @@ textarea:focus {
   height: 100%;
   object-fit: cover;
   object-position: 50% 48%;
+  transform: scale(0.92);
   display: block;
 }
 
@@ -13953,7 +13963,7 @@ textarea:focus {
   }
 
   .mam-hero__logo-card {
-    width: min(230px, 72vw);
+    width: min(200px, 60vw);
   }
 
   .mam-contact-actions {
@@ -13976,8 +13986,8 @@ textarea:focus {
   }
 
   .mam-logo-link--login .mam-logo-link__glow-frame {
-    width: 34px;
-    height: 27px;
+    width: 32px;
+    height: 32px;
   }
 
   .mam-logo-link--login .mam-logo-link__text {
@@ -13995,7 +14005,7 @@ textarea:focus {
   }
 
   .mam-hero__logo-card {
-    width: min(200px, 76vw);
+    width: min(180px, 64vw);
   }
 
   .mam-hero__eyebrow {
