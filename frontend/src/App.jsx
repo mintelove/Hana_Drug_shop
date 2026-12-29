@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import { useSellingMode } from "./context/SellingModeContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
@@ -20,7 +20,9 @@ import { Preloader } from "./components/Preloader";
 function App() {
   const { user } = useAuth();
   const { salesmanCanViewProfit } = useSellingMode();
+  const location = useLocation();
   const [isLoading, setIsLoading] = useState(true);
+  const hideFloatingSwitcher = !user && location.pathname === "/about";
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -35,9 +37,12 @@ function App() {
 
   return (
     <>
-      <LanguageSwitcher />
+      {!hideFloatingSwitcher && <LanguageSwitcher />}
       <Routes>
         <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
+
+        {/* Publicly accessible About Us page when logged out; uses full Layout when signed in */}
+        {!user && <Route path="/about" element={<AboutUs standalone={true} />} />}
 
         <Route
           path="/"

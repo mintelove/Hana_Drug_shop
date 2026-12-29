@@ -6,6 +6,7 @@ import { useI18n } from "../context/I18nContext";
 import { HanaLogo } from "../components/HanaLogo";
 import { PharmacySlideshow, PharmacySlideshowBackground } from "../components/PharmacySlideshow";
 import { LivingHeartbeat } from "../components/LivingHeartbeat";
+import { MaMLogoLink } from "../components/MaMLogoLink";
 import { PHARMACY_SLIDES } from "../data/pharmacySlides";
 
 const rememberedEmailKey = "rememberedEmail";
@@ -361,9 +362,12 @@ export const LoginPage = () => {
                 )}
               </motion.button>
 
-              {/* Bottom Living Neon Medical Heartbeat & Medical Symbol */}
+              {/* Bottom Living Neon Medical Heartbeat & MaM App Studio About Link */}
               <motion.div className="lp-panel-footer" variants={childVariants}>
                 <LivingHeartbeat />
+                <div className="lp-mam-footer">
+                  <MaMLogoLink variant="login" label="About MaM App Studio" />
+                </div>
               </motion.div>
             </motion.form>
           </motion.div>

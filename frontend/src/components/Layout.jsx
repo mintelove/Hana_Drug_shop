@@ -10,6 +10,7 @@ import { useSellingMode } from "../context/SellingModeContext";
 import { InAppToasts, NotificationPanel } from "./NotificationUI";
 import { HanaLogo } from "./HanaLogo";
 import { LivingHeartbeat } from "./LivingHeartbeat";
+import { MaMLogoLink } from "./MaMLogoLink";
 import { isAdminOrDev, isDeveloperSuperAdmin, ROLE_DEV_SUPER_ADMIN } from "../utils/roles";
 
 const ShieldIcon = () => (
@@ -502,6 +503,11 @@ export const Layout = () => {
       {/* Main Content Area */}
       <main className="content">
         <Outlet />
+        {location.pathname !== "/about" && location.pathname !== "/sales" && (
+          <footer className="app-content-footer" aria-label="Application footer">
+            <MaMLogoLink variant="footer" label="About MaM App Studio" />
+          </footer>
+        )}
       </main>
 
       {/* User Account - Change Own Username & Password Modal */}
